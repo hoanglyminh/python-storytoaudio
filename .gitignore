@@ -10,6 +10,9 @@ Thumbs.db
 .env.*
 !.env.example
 
+!models/
+
+__pycache__
 models/*
 dataset/*
 fb_session/*
