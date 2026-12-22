@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import imageio_ffmpeg
 import soundfile as sf
@@ -141,107 +142,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     print(f"✅ Đã tạo file phụ đề ASS chuẩn xác từng mili-giây: {ass_output_path}")
     return True
 
-def create_video_with_ass_old(
-    audio_path: str, 
-    image_paths: list[str], 
-    ass_path: str, 
-    output_mp4_path: str,
-    duration_per_image: int = DURATION_IMAGE
-) -> str | None:
-
-    if not output_mp4_path.lower().endswith('.mp4'):
-        output_mp4_path += '.mp4'
-
-    # Kiểm tra file audio, ass và ít nhất 1 file ảnh tồn tại
-    if not os.path.exists(audio_path) or not os.path.exists(ass_path) or not image_paths:
-        print("❌ Lỗi: Thiếu file đầu vào hoặc danh sách ảnh trống!")
-        return None
-
-    valid_images = [img for img in image_paths if os.path.exists(img)]
-    if not valid_images:
-        print("❌ Lỗi: Không tìm thấy file hình ảnh hợp lệ trên ổ đĩa!")
-        return None
-
-    print(f"\n🎬 Đang render Video MP4 với {len(valid_images)} hình ảnh chuyển cảnh và phụ đề: {output_mp4_path}...")
-
-    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-
-    # Xây dựng câu lệnh FFmpeg cho nhiều input ảnh
-    cmd = [ffmpeg_exe, "-y"]
-    
-    # Thêm từng input ảnh vào lệnh
-    for img in valid_images:
-        cmd.extend(["-loop", "1", "-t", str(duration_per_image + 1), "-i", img])
-    
-    # Thêm input audio
-    cmd.extend(["-i", audio_path])
-
-    # Xây dựng filter_complex cho hiệu ứng chuyển cảnh (xfade) kết hợp gán phụ đề (.ass)
-    # Ví dụ đơn giản nối chuỗi các ảnh với xfade, sau đó áp dụng subtitle ở cuối
-    filter_parts = []
-    n = len(valid_images)
-    
-    # Scale tất cả ảnh về cùng kích thước chuẩn (ví dụ: 1920x1080) và định dạng yuv420p
-    for i in range(n):
-        filter_parts.append(f"[{i}:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30[v{i}]")
-
-    # Nếu chỉ có 1 ảnh
-    if n == 1:
-        video_filtered = "[v0]"
-    else:
-        # Tạo chuỗi xfade chuyển cảnh giữa các ảnh (thời gian chuyển cảnh 1 giây)
-        transition_duration = 1
-        current_stream = "[v0]"
-        offset = duration_per_image
-        
-        for i in range(1, n):
-            next_stream = f"[v{i}]"
-            out_stream = f"[vx{i}]" if i < n - 1 else "[v_transition]"
-            filter_parts.append(f"{current_stream}{next_stream}xfade=transition=fade:duration={transition_duration}:offset={offset}{out_stream}")
-            current_stream = out_stream
-            offset += duration_per_image
-        video_filtered = "[v_transition]"
-
-    # Gắn thêm bộ lọc phụ đề .ass vào cuối chuỗi video sau khi chuyển cảnh
-    filter_parts.append(f"{video_filtered}subtitles=filename='{ass_path}',format=yuv420p[vfinal]")
-
-    filter_complex = ";".join(filter_parts)
-
-    cmd.extend([
-        "-filter_complex", filter_complex,
-        "-map", "[vfinal]",
-        "-map", f"{n}:a",  # Map file audio tương ứng vị trí cuối cùng
-        "-c:v", "libx264",
-        "-preset", "fast",
-        "-b:v", "2M",
-        "-maxrate", "2.5M",
-        "-bufsize", "4M",
-        "-c:a", "aac",
-        "-b:a", "192k",
-        "-shortest",
-        output_mp4_path
-    ])
-
-    try:
-        subprocess.run(
-            cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
-        )
-        print(f"✅ Xuất video thành công với danh sách ảnh database: {output_mp4_path}")
-        return output_mp4_path
-
-    except subprocess.CalledProcessError as e:
-        print(f"❌ Lỗi khi render Video bằng FFmpeg:")
-        print(e.stderr)
-        return None
-
 def create_video_with_ass(
     audio_path: str,
     image_paths: list[str],
     ass_path: str | None,
     output_mp4_path: str,
     duration_per_image: int = DURATION_IMAGE,
-    width: int = DEFAULT_HEIGHT,
-    height: int = DEFAULT_WIDTH,
+    width: int = DEFAULT_WIDTH,
+    height: int = DEFAULT_HEIGHT,
     enable_subtitles: bool = True,
     crop_fill: bool = False,
 ) -> str | None:
@@ -268,12 +176,16 @@ def create_video_with_ass(
         f"sub={'BẬT' if use_subtitles else 'TẮT'}) với {len(valid_images)} ảnh: {output_mp4_path}..."
     )
 
-    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    # Ưu tiên bản FFmpeg có libass (Homebrew ffmpeg-full)
+    ffmpeg_exe = (
+        "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg"
+        if os.path.exists("/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg")
+        else (shutil.which("ffmpeg") or imageio_ffmpeg.get_ffmpeg_exe())
+    )
     cmd = [ffmpeg_exe, "-y"]
 
     transition_duration = 1
     n = len(valid_images)
-    # Tổng thời lượng mỗi clip cần có để đủ cho hiệu ứng xfade
     clip_len = duration_per_image + transition_duration
 
     for img in valid_images:
@@ -284,18 +196,16 @@ def create_video_with_ass(
     filter_parts = []
     for i in range(n):
         if crop_fill:
-            # Phóng to đủ phủ kín khung rồi cắt phần dư ở giữa
             scale_crop = (
                 f"scale={width}:{height}:force_original_aspect_ratio=increase,"
                 f"crop={width}:{height}:(iw-{width})/2:(ih-{height})/2"
             )
         else:
-            # Giữ nguyên toàn bộ ảnh và đệm viền cho vừa khung
             scale_crop = (
                 f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
                 f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
             )
-        filter_parts.append(f"[{i}:v]{scale_crop},setsar=1,fps=30[v{i}]")
+        filter_parts.append(f"[{i}:v]{scale_crop},setsar=1,fps=30,format=yuv420p[v{i}]")
 
     if n == 1:
         video_filtered = "[v0]"
@@ -342,7 +252,8 @@ def create_video_with_ass(
         )
         print(f"✅ Xuất video thành công: {output_mp4_path}")
         return output_mp4_path
+
     except subprocess.CalledProcessError as e:
         print("❌ Lỗi khi render Video bằng FFmpeg:")
-        print(e.stderr)
+        print(e.stderr[-2000:])
         return None

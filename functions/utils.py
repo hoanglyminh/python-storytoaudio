@@ -61,8 +61,9 @@ def sanitize_filename(filename: str) -> str:
     param filename: Tên file cần làm sạch.
     return: Tên file đã được làm sạch.
     """
-    cleaned = re.sub(r'[\\/*?:"<>|]', "", filename)
-    return " ".join(cleaned.split()).strip()
+    cleaned = re.sub(r'[\\/*?:"\'<>|]', "", filename)
+    result = " ".join(cleaned.split()).strip()
+    return result or "output"
 
 def clean_content(raw_content: str | None) -> str:
     

@@ -1,5 +1,6 @@
 import requests
 from requests.auth import HTTPBasicAuth
+import html
 
 from constants import WP_API_URL, WP_USER, WP_APP_PASSWORD, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
 from functions.utils import sanitize_filename, clean_content
@@ -77,7 +78,8 @@ def wp_get_chapter_data(url: str):
         data = res.json()
 
         raw_name = data.get("chapter_name", "no_chapter")
-        clean_chapter_name = sanitize_filename(raw_name)
+        unescaped_name = html.unescape(str(raw_name))
+        clean_chapter_name = sanitize_filename(unescaped_name)
 
         raw_content = data.get("content", "")
         output_content = clean_content(raw_content)
