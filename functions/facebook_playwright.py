@@ -2,6 +2,7 @@ import os
 import sys
 import re
 import time
+import unicodedata
 from playwright.sync_api import sync_playwright
 
 # Cố định đường dẫn tuyệt đối cho thư mục lưu session
@@ -27,55 +28,89 @@ def _launch_browser(p, headless: bool):
         return p.chromium.launch_persistent_context(**launch_kwargs)
 
 def _normalize_text(text: str) -> str:
-    """Chuẩn hóa khoảng trắng và ký tự xuống dòng để so sánh chính xác giữa chuỗi gốc và DOM."""
+    """Chuẩn hóa khoảng trắng, Unicode và ký tự tàng hình để so sánh chính xác giữa chuỗi gốc và DOM."""
     if not text:
         return ""
-    # Thay non-breaking space (\xa0) của trình duyệt thành space thường
+    # 1. Chuẩn hóa dấu tiếng Việt về cùng dạng NFC
+    text = unicodedata.normalize("NFC", text)
+    # 2. Xóa các ký tự tàng hình mà Meta/Lexical chèn quanh thẻ link (mà \s không bắt được)
+    text = re.sub(r"[\u200b-\u200d\ufeff]", "", text)
+    # 3. Thay non-breaking space (\xa0) của trình duyệt thành space thường
     text = text.replace("\xa0", " ")
-    # Gộp mọi khoảng trắng liên tiếp (space, tab, \n) thành 1 dấu space duy nhất
+    # 4. Gộp mọi khoảng trắng liên tiếp (space, tab, \n) thành 1 dấu space duy nhất
     return re.sub(r"\s+", " ", text).strip()
 
-def _fill_and_verify_caption(page, textbox, caption: str, max_retries: int = 3) -> bool:
+def _has_link_preview(page) -> bool:
+    """Kiểm tra chính xác khung bản xem trước liên kết (tránh bắt nhầm avatar Fanpage)."""
+    preview_selectors = [
+        '[aria-label*="Remove link" i]',
+        '[aria-label*="Gỡ bản xem trước" i]',
+        '[aria-label*="Xóa bản xem trước" i]',
+        'div[role="article"] a[href*="youtube.com"] img',
+        'div[role="article"] a[href*="youtu.be"] img',
+        'div[role="article"]:has-text("YOUTUBE.COM") img',
+    ]
+    for sel in preview_selectors:
+        try:
+            if page.locator(sel).first.is_visible(timeout=500):
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _fill_and_verify_caption(
+    page, textbox, caption: str, has_video: bool = False, max_retries: int = 3
+) -> bool:
     """
-    Dán caption vào textbox và xác nhận nội dung khớp với chuỗi gốc.
-    Tự động thử lại nếu Facebook làm nhảy con trỏ hoặc sót chữ.
+    Điền caption theo từng dòng, chủ động kích hoạt trình quét thumbnail cho URL
+    và xác nhận nội dung khớp 100% với chuỗi gốc.
     """
     mod_key = "Meta" if sys.platform == "darwin" else "Control"
     expected_norm = _normalize_text(caption)
+    has_url = bool(re.search(r"https?://\S+", caption)) and not has_video
 
     for attempt in range(1, max_retries + 1):
-        # 1. Focus và xóa sạch toàn bộ nội dung / bản nháp cũ
+        # 1. Focus và xóa sạch nội dung cũ trong textbox
         textbox.click()
         page.wait_for_timeout(300)
         page.keyboard.press(f"{mod_key}+A")
         page.keyboard.press("Backspace")
         page.wait_for_timeout(300)
 
-        # 2. Lần 1 & 2 ưu tiên dán Clipboard; lần 3 dùng insert_text dự phòng
-        pasted = False
-        if attempt < max_retries:
-            try:
-                page.context.grant_permissions(["clipboard-read", "clipboard-write"])
-                page.evaluate("(text) => navigator.clipboard.writeText(text)", caption)
-                page.keyboard.press(f"{mod_key}+V")
-                pasted = True
-            except Exception as e:
-                print(f"⚠️ [Playwright FB] Lỗi clipboard (lần {attempt}): {e}")
-
-        if not pasted:
-            lines = caption.split("\n")
-            for i, line in enumerate(lines):
-                if line:
+        # 2. Nhập từng dòng
+        lines = caption.split("\n")
+        for i, line in enumerate(lines):
+            if line:
+                if re.search(r"https?://\S+", line):
+                    textbox.press_sequentially(line, delay=15)
+                    page.keyboard.press("Space")
+                    page.wait_for_timeout(200)
+                    page.keyboard.press("Backspace")
+                else:
                     page.keyboard.insert_text(line)
-                if i < len(lines) - 1:
-                    page.keyboard.press("Shift+Enter")
-                    page.wait_for_timeout(120)
 
-        # Chờ 3.5s nếu có link để Link Preview render xong (tránh nhảy chữ muộn)
-        wait_ms = 3500 if "http" in caption else 1500
-        page.wait_for_timeout(wait_ms)
+            if i < len(lines) - 1:
+                page.keyboard.press("Enter")
+                page.wait_for_timeout(150)
 
-        # 3. Đọc lại nội dung thực tế từ textbox và đối chiếu
+        # 3. Nếu bài có link (và không đính kèm video), chờ khung thumbnail xuất hiện (tối đa 10s)
+        if has_url:
+            preview_loaded = False
+            for _ in range(20):  # 20 * 500ms = 10s
+                if _has_link_preview(page):
+                    preview_loaded = True
+                    print("🖼️ [Playwright FB] Khung thumbnail của link đã hiển thị!")
+                    page.wait_for_timeout(1000)  # Chờ thêm 1s cho UI ổn định
+                    break
+                page.wait_for_timeout(500)
+
+            if not preview_loaded:
+                print("⚠️ [Playwright FB] Chưa thấy khung preview sau 10s (kiểm tra lại link hoặc chế độ hiển thị video).")
+        else:
+            page.wait_for_timeout(1000)
+
+        # 4. Đọc lại nội dung thực tế từ textbox và đối chiếu
         actual_raw = textbox.inner_text()
         actual_norm = _normalize_text(actual_raw)
 

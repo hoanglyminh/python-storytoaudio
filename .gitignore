@@ -10,14 +10,14 @@ Thumbs.db
 .env.*
 !.env.example
 
-!models/
-
 __pycache__/
 *.py[cod]
 *$py.class
 
 models/*
+!models/.gitkeep
 dataset/*
 fb_session/*
 audio_assets/*
 constants.py
+demo/*

@@ -16,6 +16,7 @@ WP_APP_PASSWORD=""
 SCOPES_YOUTUBE = ["https://www.googleapis.com/auth/youtube.force-ssl"]
 TELEGRAM_BOT_TOKEN = ""
 TELEGRAM_CHAT_ID = ""
+FB_PAGE_ASSET_ID=None
 OLLAMA_MODEL='qwen2.5:14b'
 OLLAMA_SETUP = {
     'model': 'qwen2.5:14b', # qwen2.5:14b | qwen3:14b

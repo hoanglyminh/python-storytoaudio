@@ -20,10 +20,7 @@ from functions.video import create_video_with_ass, get_audio_duration
 from functions.youtube import upload_video_to_youtube
 from functions.facebook_playwright import post_to_fanpage_by_playwright
 
-from constants import DURATION_IMAGE
-
-# ID Fanpage XemTruyenMoi (hoặc để None nếu dùng trang mặc định)
-FB_PAGE_ASSET_ID = 209090872447624
+from constants import DURATION_IMAGE, FB_PAGE_ASSET_ID
 
 if __name__ == "__main__":
     start_time = time.perf_counter()
@@ -169,8 +166,9 @@ if __name__ == "__main__":
 
             # 2. Đăng bài kèm link YouTube lên Facebook qua Playwright
             fb_link_caption = (
-                f"👉 Nghe truyện {story_name} - {chapter_name} tại: {youtube_url}\n\n"
-                f"{content[:120]}..."
+                f"👉 Nghe truyện {story_name} - {chapter_name}\n\n"
+                f"{youtube_url}\n\n"
+                f"{content[:200]}..."
             )
             fb_post_ok = post_to_fanpage_by_playwright(
                 caption=fb_link_caption,
