@@ -12,7 +12,10 @@ Thumbs.db
 
 !models/
 
-__pycache__
+__pycache__/
+*.py[cod]
+*$py.class
+
 models/*
 dataset/*
 fb_session/*
