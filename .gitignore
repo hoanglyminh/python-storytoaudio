@@ -1,0 +1,17 @@
+# Hệ điều hành & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.venv/
+
+# Biến môi trường & file nhạy cảm
+.env
+.env.*
+!.env.example
+
+models/*
+dataset/*
+fb_session/*
+audio_assets/*
+constants.py
