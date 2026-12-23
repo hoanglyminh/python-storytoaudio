@@ -58,7 +58,6 @@ def _has_link_preview(page) -> bool:
             continue
     return False
 
-
 def _fill_and_verify_caption(
     page, textbox, caption: str, has_video: bool = False, max_retries: int = 3
 ) -> bool:

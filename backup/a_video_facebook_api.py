@@ -18,7 +18,7 @@ from functions.rest_api import (
 from functions.utils import extract_playlist_id, remove_temp_file
 from functions.video import create_video_with_ass, get_audio_duration
 from functions.youtube import upload_video_to_youtube
-from functions.facebook import post_youtube_link_to_page, upload_video_chunked_to_page
+from functions.facebook_api import post_youtube_link_to_page, upload_video_chunked_to_page
 
 from constants import DURATION_IMAGE
 

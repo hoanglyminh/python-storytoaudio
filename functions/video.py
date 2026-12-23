@@ -2,39 +2,95 @@ import os
 import sys
 import shutil
 import subprocess
+from functools import lru_cache
+from pathlib import Path
+
 import imageio_ffmpeg
 import soundfile as sf
-
-from pathlib import Path
 from pydub import AudioSegment
 
 from constants import DURATION_IMAGE, DEFAULT_HEIGHT, DEFAULT_WIDTH
 
-def lmh_get_ffmpeg_exe()-> str:
+def _is_executable_file(path: str | None) -> bool:
+    return bool(path) and os.path.isfile(path) and os.access(path, os.X_OK)
 
-    #  Ưu tiên đường dẫn ffmpeg-full trên macOS (Apple Silicon)
-    if sys.platform == "darwin":
-        mac_brew_ffmpeg = "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg"
-        if os.path.exists(mac_brew_ffmpeg):
-            return mac_brew_ffmpeg
-
-    # Trong Linux cài đặt trong local
-    custom_ffmpeg = os.path.expanduser("~/.local/ffmpeg-ass/ffmpeg")
-    if os.path.isfile(custom_ffmpeg):
-        return custom_ffmpeg
-
-    # Tìm ffmpeg có sẵn trong PATH (Linux, Windows, macOS Intel)
-    system_ffmpeg = shutil.which("ffmpeg")
-    if system_ffmpeg:
-        return system_ffmpeg
-
-    # Dự phòng: dùng binary của imageio_ffmpeg (cần pip install imageio-ffmpeg)
+@lru_cache(maxsize=16)
+def ffmpeg_has_subtitles_filter(ffmpeg_exe: str) -> bool:
+    """Kiểm tra thực tế binary có filter 'subtitles' (libass) hay không."""
+    if not _is_executable_file(ffmpeg_exe):
+        return False
     try:
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except Exception as e:
+        res = subprocess.run(
+            [ffmpeg_exe, "-hide_banner", "-filters"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        output = (res.stdout or "") + (res.stderr or "")
+        for line in output.splitlines():
+            parts = line.strip().split()
+            if len(parts) >= 2 and parts[1] == "subtitles":
+                return True
+        return False
+    except Exception:
+        return False
+
+def resolve_ffmpeg_exe(require_subtitles: bool = True) -> tuple[str, bool]:
+    """
+    Trả về (ffmpeg_exe, has_subtitles_filter).
+    Ưu tiên bản có libass trên cả Linux và macOS; nếu require_subtitles=True
+    nhưng không bản nào có 'subtitles', vẫn trả về binary khả dụng + False để fallback.
+    """
+    candidates: list[str] = []
+
+    env_bin = os.environ.get("FFMPEG_BIN")
+    if _is_executable_file(env_bin):
+        candidates.append(os.path.abspath(env_bin))
+
+    # Ứng viên ưu tiên trên macOS (Homebrew ffmpeg-full) & Linux (static build)
+    if sys.platform == "darwin":
+        static_candidates = [
+            "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg",
+            "/usr/local/opt/ffmpeg-full/bin/ffmpeg",
+            os.path.expanduser("~/.local/ffmpeg-ass/ffmpeg"),
+        ]
+    else:
+        static_candidates = [
+            os.path.expanduser("~/.local/ffmpeg-ass/ffmpeg"),
+            "/opt/ffmpeg-ass/ffmpeg",
+        ]
+
+    for path in static_candidates:
+        if _is_executable_file(path):
+            candidates.append(path)
+
+    which_ffmpeg = shutil.which("ffmpeg")
+    if _is_executable_file(which_ffmpeg):
+        candidates.append(which_ffmpeg)
+
+    try:
+        imageio_ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
+        if _is_executable_file(imageio_ffmpeg_bin):
+            candidates.append(imageio_ffmpeg_bin)
+    except Exception:
+        pass
+
+    # Khử trùng lặp giữ nguyên thứ tự ưu tiên
+    unique_candidates = list(dict.fromkeys(candidates))
+    if not unique_candidates:
         raise FileNotFoundError(
             "Không tìm thấy ffmpeg. Vui lòng cài ffmpeg vào PATH hoặc chạy: pip install imageio-ffmpeg"
-        ) from e
+        )
+
+    if require_subtitles:
+        for exe in unique_candidates:
+            if ffmpeg_has_subtitles_filter(exe):
+                return exe, True
+
+    fallback_exe = unique_candidates[0]
+    return fallback_exe, ffmpeg_has_subtitles_filter(fallback_exe)
 
 def _escape_ffmpeg_subtitles_path(path: str) -> str:
     # Chuẩn hóa đường dẫn để tránh lỗi filter subtitles của FFmpeg trên Windows/Linux
@@ -42,10 +98,11 @@ def _escape_ffmpeg_subtitles_path(path: str) -> str:
     norm = norm.replace(":", "\\:").replace("'", "\\'")
     return norm
 
+
 def get_audio_duration(audio_path: str) -> float:
     """
     Lấy chính xác tổng thời lượng của file WAV, MP3 hoặc audio phổ biến (tính bằng giây).
-    Return: Thời lượng file audio (giây) hoặc 0.0 nếu không thể đọc tê
+    Return: Thời lượng file audio (giây) hoặc 0.0 nếu không thể đọc được.
     """
     path = Path(audio_path)
     if not path.exists() or path.stat().st_size == 0:
@@ -64,14 +121,16 @@ def get_audio_duration(audio_path: str) -> float:
     except Exception as e:
         print(f"⚠️ Không thể đọc thời lượng file audio '{audio_path}': {e}")
         return 0.0
-  
+
+
 def seconds_to_ass_time(seconds: float) -> str:
-  """Chuyển đổi giây thành định dạng thời gian của file ASS (H:MM:SS.cc)"""
-  hours = int(seconds // 3600)
-  minutes = int((seconds % 3600) // 60)
-  secs = int(seconds % 60)
-  centiseconds = int((seconds - int(seconds)) * 100)
-  return f"{hours}:{minutes:02d}:{secs:02d}.{centiseconds:02d}"
+    """Chuyển đổi giây thành định dạng thời gian của file ASS (H:MM:SS.cc)"""
+    hours = int(seconds // 3600)
+    minutes = int((seconds % 3600) // 60)
+    secs = int(seconds % 60)
+    centiseconds = int((seconds - int(seconds)) * 100)
+    return f"{hours}:{minutes:02d}:{secs:02d}.{centiseconds:02d}"
+
 
 def generate_ass_from_segments(
     segments: list[dict],
@@ -131,17 +190,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 current_time += line_duration
                 continue
 
-            total_chars_in_line = sum(len(w) for w in words)
-            word_sec_per_char = (
-                line_duration / total_chars_in_line if total_chars_in_line > 0 else 0.0
-            )
-
             line_start = current_time
             total_cs = max(len(words), int(round(line_duration * 100)))
             word_lengths = [max(1, len(w)) for w in words]
             sum_lens = sum(word_lengths)
 
-            cs_list = [max(1, int(round(total_cs * (length / sum_lens)))) for length in word_lengths]
+            cs_list = [
+                max(1, int(round(total_cs * (length / sum_lens))))
+                for length in word_lengths
+            ]
             diff_cs = total_cs - sum(cs_list)
             if diff_cs != 0:
                 longest_idx = max(range(len(cs_list)), key=lambda i: cs_list[i])
@@ -152,7 +209,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             )
 
             line_end = line_start + line_duration
-
             start_str = seconds_to_ass_time(line_start)
             end_str = seconds_to_ass_time(line_end)
 
@@ -168,6 +224,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     print(f"✅ Đã tạo file phụ đề ASS chuẩn xác từng mili-giây: {ass_output_path}")
     return True
+
 
 def create_video_with_ass(
     audio_path: str,
@@ -197,14 +254,25 @@ def create_video_with_ass(
         print("❌ Lỗi: Không tìm thấy file hình ảnh hợp lệ trên ổ đĩa!")
         return None
 
+    ffmpeg_exe, has_sub_filter = resolve_ffmpeg_exe(require_subtitles=use_subtitles)
+    burn_subtitles = use_subtitles and has_sub_filter
+
     mode_label = "crop" if crop_fill else "pad"
     print(
         f"\n🎬 Đang render Video MP4 ({width}x{height}, {mode_label}, "
-        f"sub={'BẬT' if use_subtitles else 'TẮT'}) với {len(valid_images)} ảnh: {output_mp4_path}..."
+        f"sub={'BẬT' if burn_subtitles else 'TẮT'}) với {len(valid_images)} ảnh: {output_mp4_path}..."
+    )
+    print(
+        f"🔧 Dùng FFmpeg: {ffmpeg_exe} "
+        f"(libass/subtitles={'CÓ' if has_sub_filter else 'KHÔNG'})"
     )
 
-    # Ưu tiên bản FFmpeg có libass (Homebrew ffmpeg-full)
-    ffmpeg_exe = lmh_get_ffmpeg_exe()
+    if use_subtitles and not has_sub_filter:
+        print(
+            "⚠️ Không tìm thấy bản FFmpeg nào có filter 'subtitles'. "
+            "Sẽ xuất video không burn cứng để tránh lỗi batch."
+        )
+
     cmd = [ffmpeg_exe, "-y"]
 
     transition_duration = 1
@@ -245,7 +313,7 @@ def create_video_with_ass(
             current_stream = out_stream
         video_filtered = "[v_transition]"
 
-    if use_subtitles:
+    if burn_subtitles:
         safe_ass = _escape_ffmpeg_subtitles_path(ass_path)
         filter_parts.append(
             f"{video_filtered}subtitles=filename='{safe_ass}',format=yuv420p[vfinal]"
