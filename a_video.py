@@ -137,10 +137,12 @@ if __name__ == "__main__":
     if video_file:
         playlist_id = extract_playlist_id(playlist_youtube_url) if playlist_youtube_url else None
         raw_title = f"[Truyện Audio] {chapter_name} - {story_name}"
+        words = content.split()
+        preview_text = " ".join(words[:30]) + ("..." if len(words) > 30 else "")
 
         youtube_title = raw_title[:87] + "..." if len(raw_title) > 90 else raw_title
         youtube_description = (
-            f"Nghe truyện {story_name} - {chapter_name}.\n\n{content[:120]}...\n\nPlaylist: {playlist_youtube_url}"
+            f"Nghe truyện {story_name} - {chapter_name}.\n\n{preview_text}...\n\nPlaylist: {playlist_youtube_url}"
             if playlist_youtube_url
             else f"Nghe truyện {story_name} - {chapter_name}."
         )
@@ -185,7 +187,7 @@ if __name__ == "__main__":
             fb_link_caption = (
                 f"👉 Nghe truyện {story_name} - {chapter_name}\n\n"
                 f"{youtube_url}\n\n"
-                f"{content[:200]}..."
+                f"{preview_text}..."
             )
             fb_post_ok = post_to_fanpage_by_playwright(
                 caption=fb_link_caption,
