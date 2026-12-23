@@ -3,7 +3,6 @@ import os
 import re
 import shutil
 
-
 from huggingface_hub import snapshot_download
 from pathlib import Path
 from pydub import AudioSegment
@@ -13,9 +12,34 @@ from zerotts.chunking import chunk_text, clean_segment_punctuation, normalize_pu
 from functions.video import generate_ass_from_segments
 from constants import TEXT_INTRO, TEXT_AD ,TEXT_OUTTRO, ZEROTTS_MODEL_DIR
 
-SENTENCE_SPLIT_PATTERN = re.compile(
-    r"(?<!\d)(\.\.\.|…|[.?!]+)(?=\s|$|[\"”’»\)\]])"
-)
+def _prepare_chapter_state(wav_filename: str, ass_filename: str) -> bool:
+    """
+    Kiểm tra cặp file WAV/ASS hiện có.
+    Trả về True nếu đã sẵn sàng cả 2 file (có thể bỏ qua tạo mới).
+    """
+    wav_exists = os.path.exists(wav_filename) and os.path.getsize(wav_filename) > 0
+    ass_exists = os.path.exists(ass_filename) and os.path.getsize(ass_filename) > 0
+
+    if not wav_exists and ass_exists:
+        print("🧹 Phát hiện file WAV chưa có nhưng file ASS cũ còn sót lại. Đang dọn dẹp file ASS cũ...")
+        try:
+            os.remove(ass_filename)
+        except Exception:
+            pass
+        return False
+
+    if wav_exists and ass_exists:
+        print(f"⚡ Phát hiện cả file WAV và ASS đã tồn tại: {wav_filename}, {ass_filename}. Bỏ qua bước tạo mới.")
+        return True
+
+    if wav_exists and not ass_exists:
+        print("⚡ Đã có WAV nhưng thiếu file ASS. Làm mới lại từ đầu để khớp phụ đề...")
+        try:
+            os.remove(wav_filename)
+        except Exception:
+            pass
+
+    return False
 
 def _has_model_files(target_dir: Path) -> bool:
     """Kiểm tra thư mục model đã có dữ liệu thực tế chưa."""
@@ -28,6 +52,13 @@ def _has_model_files(target_dir: Path) -> bool:
         or any(target_dir.rglob("*.bin"))
     )
     return has_voices and has_weights
+
+def _synthesize_zerotts_wav(tts: ZeroTTS, text: str, voice: str, target_wav: str) -> None:
+    """
+    Chạy ZeroTTS đồng bộ và ghi trực tiếp file .wav.
+    """
+    audio = tts.synthesize(text, voice=voice)
+    tts.save_audio(audio, str(target_wav))
 
 def download_model_zerotts(model_path: str, repo_id: str = "zeroweight-ai/ZeroTTS") -> str:
     """Download model ZeroTTS về model_path nếu chưa có."""
@@ -76,6 +107,10 @@ def split_content_by_punctuation(text: str, max_chunk_sec: int = 15, min_chars: 
     Return một list các đoạn văn bản đã được chuẩn hóa
     """
 
+    SENTENCE_SPLIT_PATTERN = re.compile(
+        r"(?<!\d)(\.\.\.|…|[.?!]+)(?=\s|$|[\"”’»\)\]])"
+    )
+
     cleaned = normalize_punctuation(text).strip()
 
     if not cleaned:
@@ -108,58 +143,6 @@ def split_content_by_punctuation(text: str, max_chunk_sec: int = 15, min_chars: 
             if norm:
                 chunks.append(norm)
     return chunks
-
-def _synthesize_zerotts_wav(tts: ZeroTTS, text: str, voice: str, target_wav: str) -> None:
-    """
-    Chạy ZeroTTS đồng bộ và ghi trực tiếp file .wav.
-    """
-    audio = tts.synthesize(text, voice=voice)
-    tts.save_audio(audio, str(target_wav))
-
-async def ensure_audio_file(
-    text: str,
-    filename: str,
-    tts: ZeroTTS,
-    voice: str = "huuduc",
-    folder_data: str = "./output_audio",
-) -> str | None:
-    """
-    Tạo file .wav bằng ZeroTTS nếu chưa có hoặc file rỗng.
-    """
-
-    os.makedirs(folder_data, exist_ok=True)
-
-    wav_filename = str(Path(filename).with_suffix(".wav"))
-    file_path = os.path.join(folder_data, wav_filename)
-    temp_draft = f"{file_path}.tmp.wav"
-
-    if os.path.exists(file_path) and os.path.getsize(file_path) > 0:
-        print(f"⏩ File '{wav_filename}' đã tồn tại. Bỏ qua bước tạo mới.")
-        return file_path
-
-    for attempt in range(1, 6):
-        try:
-            if os.path.exists(temp_draft):
-                os.remove(temp_draft)
-
-            print(f"🎙️ Đang tạo file WAV: {wav_filename}... (lần {attempt})")
-            await asyncio.to_thread(_synthesize_zerotts_wav, tts, text, voice, temp_draft)
-
-            if os.path.exists(temp_draft) and os.path.getsize(temp_draft) > 0:
-                os.replace(temp_draft, file_path)
-                print(f"✅ Đã lưu thành công: {wav_filename}")
-                return file_path
-
-            await asyncio.sleep(0.2)
-
-        except Exception as err:
-            print(f"  ⚠️ Lỗi tạo audio '{wav_filename}' (lần {attempt}) trong {attempt * 2}s: {err}")
-            if os.path.exists(temp_draft):
-                os.remove(temp_draft)
-            await asyncio.sleep(attempt * 0.5)
-
-    print(f"❌ Không thể tạo file audio: {wav_filename}")
-    return None
 
 def merge_audio_files(
     audio_paths: list[str],
@@ -233,36 +216,52 @@ def merge_audio_files(
 
     return str(out_file)
 
-def _prepare_chapter_state(wav_filename: str, ass_filename: str) -> bool:
+async def ensure_audio_file(
+    text: str,
+    filename: str,
+    tts: ZeroTTS,
+    voice: str = "huuduc",
+    folder_data: str = "./output_audio",
+) -> str | None:
     """
-    Kiểm tra cặp file WAV/ASS hiện có.
-    Trả về True nếu đã sẵn sàng cả 2 file (có thể bỏ qua tạo mới).
+    Tạo file .wav bằng ZeroTTS nếu chưa có hoặc file rỗng.
     """
-    wav_exists = os.path.exists(wav_filename) and os.path.getsize(wav_filename) > 0
-    ass_exists = os.path.exists(ass_filename) and os.path.getsize(ass_filename) > 0
 
-    if not wav_exists and ass_exists:
-        print("🧹 Phát hiện file WAV chưa có nhưng file ASS cũ còn sót lại. Đang dọn dẹp file ASS cũ...")
+    os.makedirs(folder_data, exist_ok=True)
+
+    wav_filename = str(Path(filename).with_suffix(".wav"))
+    file_path = os.path.join(folder_data, wav_filename)
+    temp_draft = f"{file_path}.tmp.wav"
+
+    if os.path.exists(file_path) and os.path.getsize(file_path) > 0:
+        print(f"⏩ File '{wav_filename}' đã tồn tại. Bỏ qua bước tạo mới.")
+        return file_path
+
+    for attempt in range(1, 6):
         try:
-            os.remove(ass_filename)
-        except Exception:
-            pass
-        return False
+            if os.path.exists(temp_draft):
+                os.remove(temp_draft)
 
-    if wav_exists and ass_exists:
-        print(f"⚡ Phát hiện cả file WAV và ASS đã tồn tại: {wav_filename}, {ass_filename}. Bỏ qua bước tạo mới.")
-        return True
+            print(f"🎙️ Đang tạo file WAV: {wav_filename}... (lần {attempt})")
+            await asyncio.to_thread(_synthesize_zerotts_wav, tts, text, voice, temp_draft)
 
-    if wav_exists and not ass_exists:
-        print("⚡ Đã có WAV nhưng thiếu file ASS. Làm mới lại từ đầu để khớp phụ đề...")
-        try:
-            os.remove(wav_filename)
-        except Exception:
-            pass
+            if os.path.exists(temp_draft) and os.path.getsize(temp_draft) > 0:
+                os.replace(temp_draft, file_path)
+                print(f"✅ Đã lưu thành công: {wav_filename}")
+                return file_path
 
-    return False
+            await asyncio.sleep(0.2)
 
-async def _build_chapter_segments(
+        except Exception as err:
+            print(f"  ⚠️ Lỗi tạo audio '{wav_filename}' (lần {attempt}) trong {attempt * 2}s: {err}")
+            if os.path.exists(temp_draft):
+                os.remove(temp_draft)
+            await asyncio.sleep(attempt * 0.5)
+
+    print(f"❌ Không thể tạo file audio: {wav_filename}")
+    return None
+
+async def build_chapter_segments(
     story_name:str,
     chapter_name: str,
     chunks: list[str],
@@ -403,7 +402,7 @@ async def convert_to_audio(
     print(f"\n🎙️ Bắt đầu xử lý chương từ đầu: {chapter_name}... {len(content)}")
 
     try:
-        built = await _build_chapter_segments(
+        built = await build_chapter_segments(
             story_name=story_name,
             chapter_name=chapter_name,
             chunks=chunks,

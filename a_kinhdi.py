@@ -1,7 +1,7 @@
 import re
 
 from functions.ai_ollama import generate_story_type
-from functions.rest_api import upload_story_to_wp
+from functions.rest_api import post_story_to_wp
 from functions.utils import sanitize_title
 
 full_content = generate_story_type()
@@ -26,6 +26,6 @@ if full_content:
             formatted_blocks.append(gutenberg_block)
     content = '\n'.join(formatted_blocks)
 
-    # Upload lên wordpress
-    upload_story_to_wp(title=title.title(), content=content, categories=[40])
+    # Post bài viết lên Wordpress
+    post_story_to_wp(title=title.title(), content=content, categories=[40])
     

@@ -158,28 +158,14 @@ if __name__ == "__main__":
             send_telegram_message(fail_msg)
         else:
             # 1. Ưu tiên cập nhật WordPress API trước để tránh lặp chương ở lần chạy sau
-            is_updated = update_link_youtube_to_wp(
+            is_updated_wp = update_link_youtube_to_wp(
                 story_id=story_id,
                 chapter_number=chapter_number,
                 youtube_url=youtube_url,
             )
-
-            # 2. Đăng bài kèm link YouTube lên Facebook qua Playwright
-            fb_link_caption = (
-                f"👉 Nghe truyện {story_name} - {chapter_name}\n\n"
-                f"{youtube_url}\n\n"
-                f"{content[:200]}..."
-            )
-            fb_post_ok = post_to_fanpage_by_playwright(
-                caption=fb_link_caption,
-                video_path=None,
-                headless=True,
-                asset_id=FB_PAGE_ASSET_ID,
-            )
-
             time.sleep(5)
 
-            # 3. Đăng video dọc lên Facebook qua Playwright
+            # 2. Đăng video dọc lên Facebook qua Playwright
             fb_video_ok = False
             if facebook_video and os.path.exists(facebook_video):
                 fb_video_caption = (
@@ -193,9 +179,23 @@ if __name__ == "__main__":
                     headless=True,
                     asset_id=FB_PAGE_ASSET_ID,
                 )
+            time.sleep(5)
+
+            # 3. Đăng bài kèm link YouTube lên Facebook qua Playwright
+            fb_link_caption = (
+                f"👉 Nghe truyện {story_name} - {chapter_name}\n\n"
+                f"{youtube_url}\n\n"
+                f"{content[:200]}..."
+            )
+            fb_post_ok = post_to_fanpage_by_playwright(
+                caption=fb_link_caption,
+                video_path=None,
+                headless=True,
+                asset_id=FB_PAGE_ASSET_ID,
+            )
 
             # 4. Tổng hợp trạng thái các kênh để báo cáo 1 lần duy nhất
-            api_status = "✅ Đã cập nhật WP" if is_updated else "⚠️ <b>Lỗi cập nhật WP API</b>"
+            api_status = "✅ Đã cập nhật WP" if is_updated_wp else "⚠️ <b>Lỗi cập nhật WP API</b>"
             fb_post_status = "✅ Thành công" if fb_post_ok else "⚠️ Thất bại"
             fb_video_status = "✅ Thành công" if fb_video_ok else "⚠️ Thất bại"
 
@@ -218,7 +218,7 @@ if __name__ == "__main__":
             # 5. Dọn dẹp file tạm sau khi mọi tác vụ đã chạy xong
             if fb_video_ok and facebook_video:
                 remove_temp_file(facebook_video)
-            if is_updated:
+            if is_updated_wp:
                 remove_temp_file(mp4_file)
 
     end_time = time.perf_counter()

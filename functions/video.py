@@ -1,4 +1,5 @@
 import os
+import sys
 import shutil
 import subprocess
 import imageio_ffmpeg
@@ -8,6 +9,32 @@ from pathlib import Path
 from pydub import AudioSegment
 
 from constants import DURATION_IMAGE, DEFAULT_HEIGHT, DEFAULT_WIDTH
+
+def lmh_get_ffmpeg_exe()-> str:
+
+    #  Ưu tiên đường dẫn ffmpeg-full trên macOS (Apple Silicon)
+    if sys.platform == "darwin":
+        mac_brew_ffmpeg = "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg"
+        if os.path.exists(mac_brew_ffmpeg):
+            return mac_brew_ffmpeg
+
+    # Trong Linux cài đặt trong local
+    custom_ffmpeg = os.path.expanduser("~/.local/ffmpeg-ass/ffmpeg")
+    if os.path.isfile(custom_ffmpeg):
+        return custom_ffmpeg
+
+    # Tìm ffmpeg có sẵn trong PATH (Linux, Windows, macOS Intel)
+    system_ffmpeg = shutil.which("ffmpeg")
+    if system_ffmpeg:
+        return system_ffmpeg
+
+    # Dự phòng: dùng binary của imageio_ffmpeg (cần pip install imageio-ffmpeg)
+    try:
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception as e:
+        raise FileNotFoundError(
+            "Không tìm thấy ffmpeg. Vui lòng cài ffmpeg vào PATH hoặc chạy: pip install imageio-ffmpeg"
+        ) from e
 
 def _escape_ffmpeg_subtitles_path(path: str) -> str:
     # Chuẩn hóa đường dẫn để tránh lỗi filter subtitles của FFmpeg trên Windows/Linux
@@ -177,11 +204,7 @@ def create_video_with_ass(
     )
 
     # Ưu tiên bản FFmpeg có libass (Homebrew ffmpeg-full)
-    ffmpeg_exe = (
-        "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg"
-        if os.path.exists("/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg")
-        else (shutil.which("ffmpeg") or imageio_ffmpeg.get_ffmpeg_exe())
-    )
+    ffmpeg_exe = lmh_get_ffmpeg_exe()
     cmd = [ffmpeg_exe, "-y"]
 
     transition_duration = 1
@@ -235,12 +258,11 @@ def create_video_with_ass(
         "-map", "[vfinal]",
         "-map", f"{n}:a",
         "-c:v", "libx264",
-        "-preset", "fast",
-        "-b:v", "3M" if max(width, height) <= 1350 else "4M",
-        "-maxrate", "4.5M",
-        "-bufsize", "6M",
+        "-preset", "medium",
+        "-tune", "stillimage",
+        "-crf", "26",
         "-c:a", "aac",
-        "-b:a", "192k",
+        "-b:a", "96k",
         "-movflags", "+faststart",
         "-shortest",
         output_mp4_path,

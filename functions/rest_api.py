@@ -164,12 +164,12 @@ def update_link_youtube_to_wp(
     """
     Gửi yêu cầu POST tới WordPress API để cập nhật đường dẫn YouTube cho chương truyện.
 
-    :param
+    Param:
         story_id: ID của truyện (ví dụ: 123 hoặc "123")
         chapter_number: Số chương (ví dụ: 1 hoặc "1")
         youtube_url: Link video YouTube vừa upload
 
-    :return: True nếu cập nhật thành công, False nếu thất bại
+    Returns: True nếu cập nhật thành công, False nếu thất bại
     """
     api_url = f"{WP_API_URL}/lmh-story/v1/update-youtube-url"
 
@@ -204,17 +204,17 @@ def update_link_youtube_to_wp(
             print(f"   Chi tiết phản hồi từ Server: {e.response.text}")
         return False
 
-def upload_story_to_wp(title:str, content:str, categories=[40], status:str = 'publish')->bool:
+def post_story_to_wp(title:str, content:str, categories=[40], status:str = 'publish')->bool:
     """
     Đăng bài viết lên website WP
-    param
+    Params:
         title: str
         content: str
         status: str
             'publish' để đăng luôn, hoặc 'draft' để lưu nháp kiểm duyệt
         categories: list[int]
             [cat_id_1,cat_id_2] danh sách chuyên mục trên WordPress của bạn
-    return bool
+    Returns: bool
     """
     payload = {
         'title': title,
