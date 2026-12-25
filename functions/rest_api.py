@@ -126,7 +126,7 @@ def wp_get_posts(limit:int=10):
             print(f"   Chi tiết phản hồi từ Server: {e.response.text}")
         return []
 
-def wp_get_list_story():
+def wp_get_list_story(is_short: bool = False):
     """
     Gọi API để lấy danh sách truyện từ WordPress.
     """
@@ -138,8 +138,10 @@ def wp_get_list_story():
         "Content-Type": "application/json",
     }
 
+    params = {"type": "short"} if is_short else None
+
     try:
-        response = requests.get(api_url, headers=headers, timeout=15)
+        response = requests.get(api_url, headers=headers, params=params, timeout=15)
 
         # Kiểm tra mã trạng thái HTTP (200 OK)
         response.raise_for_status()
@@ -159,7 +161,10 @@ def wp_get_list_story():
         return []
 
 def update_link_youtube_to_wp(
-    story_id: int | str, chapter_number: int | str, youtube_url: str
+    story_id: int | str,
+    chapter_number: int | str, 
+    youtube_url: str | None = None,
+    yb_short_url: str | None = None,
 ) -> bool:
     """
     Gửi yêu cầu POST tới WordPress API để cập nhật đường dẫn YouTube cho chương truyện.
@@ -182,8 +187,18 @@ def update_link_youtube_to_wp(
     payload = {
         "story_id": story_id,
         "chapter_number": chapter_number,
-        "youtube_url": youtube_url,
     }
+
+    if youtube_url:
+        payload["youtube_url"] = youtube_url.strip()
+    if yb_short_url:
+        payload["yb_short_url"] = yb_short_url.strip()
+
+    if "youtube_url" not in payload and "yb_short_url" not in payload:
+        print(
+            "⚠️ Cần truyền ít nhất youtube_url hoặc yb_short_url để cập nhật lên WP."
+        )
+        return False
 
     try:
         response = requests.post(
@@ -194,7 +209,10 @@ def update_link_youtube_to_wp(
         )
         # Kiểm tra mã trạng thái HTTP (200 OK)
         response.raise_for_status()
-        print(f"✅ Đã cập nhật thành công URL YouTube cho REST API WP Story ID {story_id} Chương {chapter_number}!")
+        print(
+            f"✅ Đã cập nhật WP thành công cho Story ID {story_id} - Chương"
+            f" {chapter_number} ({list(payload.keys())})!"
+        )
         return True
 
     except requests.exceptions.RequestException as e:

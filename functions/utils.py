@@ -39,10 +39,20 @@ def html_to_text(raw_content: str) -> str:
     lines = [re.sub(r"[ \t]+", " ", line).strip() for line in plain.splitlines()]
     return "\n".join(line for line in lines if line)
 
-def filter_story_text(text, max_words=800):
-    # Loại bỏ thoại
-    text_no_dialogue = re.sub(r'["“«].*?["”»]', '', text)
-    words = text_no_dialogue.split()[:max_words]
+def filter_story_text(text: str, max_words: int | None = 800) -> str:
+    if not text:
+        return ""
+
+    # 1. Xóa các ký tự ngoặc kép / ngoặc cong / ngoặc guillemet (giữ nguyên chữ bên trong)
+    text = re.sub(r'["“”«»‘’]+', '', text)
+
+    # 2. Xóa dấu nháy đơn ' nhưng vẫn giữ nếu nằm giữa từ (ví dụ: don't)
+    text = re.sub(r"(?<!\w)'+|'+(?!\w)", '', text)
+
+    # 3. Chuẩn hóa khoảng trắng và cắt theo max_words (nếu có truyền)
+    words = text.split()
+    if max_words is not None:
+        words = words[:max_words]
     return ' '.join(words)
 
 def sanitize_title(raw_title: str) -> str:

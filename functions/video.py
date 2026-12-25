@@ -98,7 +98,6 @@ def _escape_ffmpeg_subtitles_path(path: str) -> str:
     norm = norm.replace(":", "\\:").replace("'", "\\'")
     return norm
 
-
 def get_audio_duration(audio_path: str) -> float:
     """
     Lấy chính xác tổng thời lượng của file WAV, MP3 hoặc audio phổ biến (tính bằng giây).
@@ -122,7 +121,6 @@ def get_audio_duration(audio_path: str) -> float:
         print(f"⚠️ Không thể đọc thời lượng file audio '{audio_path}': {e}")
         return 0.0
 
-
 def seconds_to_ass_time(seconds: float) -> str:
     """Chuyển đổi giây thành định dạng thời gian của file ASS (H:MM:SS.cc)"""
     hours = int(seconds // 3600)
@@ -130,7 +128,6 @@ def seconds_to_ass_time(seconds: float) -> str:
     secs = int(seconds % 60)
     centiseconds = int((seconds - int(seconds)) * 100)
     return f"{hours}:{minutes:02d}:{secs:02d}.{centiseconds:02d}"
-
 
 def generate_ass_from_segments(
     segments: list[dict],
@@ -224,7 +221,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     print(f"✅ Đã tạo file phụ đề ASS chuẩn xác từng mili-giây: {ass_output_path}")
     return True
-
 
 def create_video_with_ass(
     audio_path: str,

@@ -52,6 +52,7 @@ def upload_video_to_youtube(
     category_id="22", 
     privacy_status="private",
     playlist_id="",
+    tags=None,
     max_retries=5
 ):
     """
@@ -71,11 +72,13 @@ def upload_video_to_youtube(
     try:
         youtube = get_authenticated_service()
 
+        video_tags = tags if tags is not None else ["audiobook", "novel", "truyen"]
+
         body = {
             "snippet": {
                 "title": title,
                 "description": description,
-                "tags": ["audiobook", "novel", "truyen"],
+                "tags": video_tags,
                 "categoryId": category_id,
             },
             "status": {

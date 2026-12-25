@@ -276,6 +276,7 @@ async def build_chapter_segments(
     default_ad_file: str = "ad.wav",
     text_outtro: str = TEXT_OUTTRO,
     default_outtro_file: str = "outtro.wav",
+    prefix: str = "",
 ) -> tuple[list[str], list[dict]] | None:
     """
     Sinh toàn bộ audio WAV thành phần và trả về (temp_files, segments) hoặc None nếu lỗi.
@@ -315,7 +316,11 @@ async def build_chapter_segments(
             folder_data=audio_dir,
         )
 
-    chapter_title_text = f"Truyện {story_name} - {chapter_name}"
+    if prefix == "short":
+        chapter_title_text = f"Review truyện {story_name} - {chapter_name}"
+    else:
+        chapter_title_text = f"Truyện {story_name} - {chapter_name}"
+
     chapter_title_wav = await ensure_audio_file(
         text=chapter_title_text,
         filename="00_chapter_title.wav",
@@ -378,6 +383,8 @@ async def convert_to_audio(
     default_ad_file: str = "ad.wav",
     text_outtro: str = TEXT_OUTTRO,
     default_outtro_file: str = "outtro.wav",
+    create_subtitle: bool = True,
+    prefix: str = "",
 ) -> tuple[str, str] | None:
     """
     Điều phối chuyển nội dung chương truyện thành file WAV và phụ đề ASS bằng ZeroTTS.
@@ -417,6 +424,7 @@ async def convert_to_audio(
             default_ad_file=default_ad_file,
             text_outtro=text_outtro,
             default_outtro_file=default_outtro_file,
+            prefix=prefix,
         )
         if not built:
             return None
@@ -428,8 +436,11 @@ async def convert_to_audio(
 
         if os.path.exists(wav_filename) and os.path.getsize(wav_filename) > 0:
             print(f"✅ ĐÃ TẠO THÀNH CÔNG WAV: {wav_filename}\n")
-            print(f"📝 Đang tiến hành tạo file phụ đề karaoke chuẩn xác: {ass_filename}")
-            generate_ass_from_segments(segments, ass_filename)
+
+            if create_subtitle and ass_filename:
+                print(f"📝 Đang tiến hành tạo file phụ đề karaoke chuẩn xác: {ass_filename}")
+                generate_ass_from_segments(segments, ass_filename)
+
             shutil.rmtree(temp_dir, ignore_errors=True)
             return wav_filename, ass_filename
 

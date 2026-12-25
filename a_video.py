@@ -159,6 +159,12 @@ if __name__ == "__main__":
             fail_msg = f"❌ <b>[Lỗi]</b> Upload YouTube thất bại cho chương: <b>{story_name} - {chapter_name}</b>"
             send_telegram_message(fail_msg)
         else:
+            
+            # Ghép thêm playlist_id vào youtube_url nếu có
+            if playlist_id and "list=" not in youtube_url:
+                separator = "&" if "?" in youtube_url else "?"
+                youtube_url = f"{youtube_url}{separator}list={playlist_id}"
+
             # 1. Ưu tiên cập nhật WordPress API trước để tránh lặp chương ở lần chạy sau
             is_updated_wp = update_link_youtube_to_wp(
                 story_id=story_id,

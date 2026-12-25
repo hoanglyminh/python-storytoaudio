@@ -1,6 +1,7 @@
 import json
 import ollama
 import random
+import re
 
 from functions.utils import filter_story_text
 from functions.database import get_random_topic
@@ -287,3 +288,62 @@ def parse_scene_to_actions(text: str) -> list[dict]:
         print(f"❌ Lỗi Ollama khi phân tích cảnh: {e}")
         return []
     
+def summarize_chapter_for_shorts(
+    content: str,
+    story_name: str = "",
+    chapter_name: str = "",
+) -> str:
+    """Tóm tắt nội dung chapter bằng Ollama (qwen2.5:14b) khoảng 350-400 từ
+
+    tối ưu để đọc TTS làm YouTube Shorts (dưới 3 phút).
+    """
+    system_prompt = (
+        "Bạn là một biên kịch chuyên nghiệp chuyên viết kịch bản review/tóm tắt"
+        " truyện cho YouTube Shorts. Nhiệm vụ của bạn là tóm tắt lại nội dung"
+        " chương truyện được cung cấp thành một đoạn văn kể chuyện liền mạch,"
+        " cuốn hút.\n\nYÊU CẦU BẮT BUỘC:\n1. Độ dài: CHÍNH XÁC trong khoảng 350"
+        " đến 400 từ tiếng Việt.\n2. Mở đầu bằng 1 câu hook gây tò mò hoặc kịch"
+        " tính ngay lập tức.\n3. Giữ lại các tình tiết chính, cao trào và kết"
+        " thúc mở để người nghe muốn xem tiếp.\n4. Văn phong tự nhiên như người"
+        " kể chuyện, dễ nghe khi chuyển sang giọng đọc (TTS).\n5. CHỈ trả về nội"
+        " dung tóm tắt bằng tiếng Việt thuần túy. Không viết lời mở đầu kiểu 'Dưới"
+        " đây là bản tóm tắt...', không dùng ký tự Markdown (như *, #, -), không"
+        " chèn tiếng Anh hay chữ Hán/Trung."
+    )
+
+    context_header = ""
+    if story_name or chapter_name:
+        context_header = f"Truyện: {story_name} | Chương: {chapter_name}\n\n"
+
+    user_prompt = (
+        f"{context_header}"
+        "Hãy tóm tắt nội dung chương truyện dưới đây trong khoảng 350-400 từ:\n\n"
+        f"{content}"
+  )
+
+    payload = {
+        "model": OLLAMA_MODEL,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        "stream": False,
+        "options": {
+            "temperature": (
+                0.2
+            ),  # Thấp để AI bám sát nội dung gốc, hạn chế bịa tình tiết
+            "top_p": 0.9,
+            "num_ctx": 16384,  # Đủ rộng để chứa trọn 1 chapter truyện dài
+        },
+    }
+
+    try:
+        response = ollama.chat(**payload)
+        raw_content = response['message']['content'].strip()
+        summary = re.sub(r"[*_#`]+", "", raw_content).strip()
+        word_count = len(summary.split())
+        print(f"✅ Đã tóm tắt xong: {word_count} từ.")
+        return summary
+    except Exception as e:
+        print(f"❌ Lỗi Ollama khi phân tích cảnh: {e}")
+        return []
