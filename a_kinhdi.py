@@ -1,4 +1,4 @@
-from functions.ai_ollama import NonVietnameseOutputError, generate_story_type
+from functions.ai_ollama import generate_story_type
 from functions.rest_api import post_story_to_wp
 from functions.utils import sanitize_title
 
@@ -6,11 +6,10 @@ MAX_RETRIES = 2
 full_content = None
 
 for attempt in range(1, MAX_RETRIES + 1):
-    try:
-        full_content = generate_story_type(raise_on_non_viet=True)
+    full_content = generate_story_type()
+    if full_content:
         break
-    except NonVietnameseOutputError as e:
-        print(f"[RETRY {attempt}/{MAX_RETRIES}] Hủy do ký tự lạ: {e}")
+    print(f"[RETRY {attempt}/{MAX_RETRIES}] Hủy do ký tự lạ hoặc không có nội dung.")
 
 if full_content:
     parts = full_content.split('\n', 1)
@@ -31,6 +30,5 @@ if full_content:
         content = '\n'.join(formatted_blocks)
 
         post_story_to_wp(title=title, content=content, categories=[40])
-        
     else:
         print("[SKIP] Thiếu tiêu đề hoặc nội dung, không đăng WordPress.")

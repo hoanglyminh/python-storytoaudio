@@ -1,31 +1,41 @@
+import argparse
 import asyncio
 import html
 import os
 import random
+import sys
 import time
 
 # Import các hàm từ module đã tách
 from functions.audio import convert_to_audio, load_model_zerotts
 from functions.database import get_random_images_from_db
+from functions.facebook_playwright import post_to_fanpage_by_playwright
+from functions.image import create_transparent_overlay
 from functions.rest_api import (
+    notify_and_exit,
     send_telegram_message,
     send_telegram_photo,
     update_link_youtube_to_wp,
     wp_get_chapter_data,
     wp_get_list_story,
-    notify_and_exit
 )
 from functions.utils import extract_playlist_id, remove_temp_file
 from functions.video import create_video_with_ass, get_audio_duration
 from functions.youtube import upload_video_to_youtube
-from functions.facebook_playwright import post_to_fanpage_by_playwright
 
 from constants import DURATION_IMAGE, FB_PAGE_ASSET_ID
 
 if __name__ == "__main__":
-    start_time = time.perf_counter()
+    parser = argparse.ArgumentParser(description="Tự động tạo & đăng video đọc truyện Full")
+    parser.add_argument(
+        "-m", "--manual",
+        action="store_true",
+        help="Bật chế độ hiện menu chọn truyện thủ công (mặc định là random)."
+    )
+    args = parser.parse_args()
+
     print("=============================================================")
-    print(" 🚀 HỆ THỐNG TỰ ĐỘNG TẠO VIDEO YOUTUBE ĐỌC TRUYỆN (AUTO) ")
+    print(" 🚀 HỆ THỐNG TỰ ĐỘNG TẠO VIDEO YOUTUBE ĐỌC TRUYỆN (FULL) ")
     print("=============================================================")
 
     list_story = wp_get_list_story()
@@ -34,7 +44,36 @@ if __name__ == "__main__":
             "⚠️ <b>[Cảnh báo]</b> Không có truyện nào hoặc không thể kết nối tới API lấy danh sách truyện!"
         )
 
-    story = random.choice(list_story)
+    story = None
+
+    if args.manual:
+        # CHẾ ĐỘ CHỌN THỦ CÔNG (khi truyền --manual hoặc -m)
+        print("\n📚 DANH SÁCH TRUYỆN HIỆN CÓ:")
+        for idx, item in enumerate(list_story, start=1):
+            name = html.unescape(item.get("story_name", "Không tên"))
+            print(f"  {idx}. {name}")
+        exit_option = len(list_story) + 1
+        print(f"  {exit_option}. Thoát")
+        while True:
+            try:
+                choice = int(input(f"\n👉 Nhập số thứ tự truyện muốn làm (1-{exit_option}): ").strip())
+                if choice == exit_option:
+                    print("👋 Đã thoát chương trình.")
+                    sys.exit(0)
+                if 1 <= choice <= len(list_story):
+                    story = list_story[choice - 1]
+                    break
+                print(f"⚠️ Vui lòng chọn số từ 1 đến {exit_option}!")
+            except ValueError:
+                print("⚠️ Vui lòng chỉ nhập số nguyên hợp lệ!")
+            except KeyboardInterrupt:
+                print("\n👋 Đã hủy thao tác.")
+                sys.exit(0)
+    else:
+        story = random.choice(list_story)
+
+    start_time = time.perf_counter()
+
     raw_story_name = story.get("story_name", "Không tên")
     story_name = html.unescape(raw_story_name)
     chapter_json_url = story.get("chapter_json")
@@ -63,6 +102,8 @@ if __name__ == "__main__":
     video_file: str | None = None
     facebook_video: str | None = None
     image_file: str | None = None
+    overlay_landscape_path: str | None = None
+    overlay_portrait_path: str | None = None
     num_images = 0
 
     # TRƯỜNG HỢP 1: ĐÃ CÓ FILE MP4 -> CHUYỂN NGAY SANG UPLOAD
@@ -103,6 +144,23 @@ if __name__ == "__main__":
             )
         image_file = images_path[0]
 
+        # Tạo 2 ảnh overlay tiêu đề (ngang + đứng)
+        overlay_landscape = create_transparent_overlay(
+            file_name=f"{chapter_name}_ov_ngang.png",
+            orientation="landscape",
+            title=story_name,
+            chapter=chapter_name,
+        )
+        overlay_portrait = create_transparent_overlay(
+            file_name=f"{chapter_name}_ov_dung.png",
+            orientation="portrait",
+            title=story_name,
+            chapter=chapter_name,
+        )
+
+        overlay_landscape_path = str(overlay_landscape) if overlay_landscape else None
+        overlay_portrait_path = str(overlay_portrait) if overlay_portrait else None
+
         video_file = create_video_with_ass(
             audio_path=audio_file,
             image_paths=images_path,
@@ -112,6 +170,9 @@ if __name__ == "__main__":
             height=768,
             enable_subtitles=True,
             crop_fill=False,
+            overlay_path=overlay_landscape_path,
+            overlay_duration=5.0,
+            overlay_interval=12.0,
         )
 
         facebook_video = create_video_with_ass(
@@ -123,7 +184,15 @@ if __name__ == "__main__":
             height=1280,
             enable_subtitles=False,
             crop_fill=True,
+            overlay_path=overlay_portrait_path,
+            overlay_duration=5.0,
+            overlay_interval=12.0,
         )
+
+        # Dọn file PNG overlay tạm
+        for tmp_ov in (overlay_landscape_path, overlay_portrait_path):
+            if tmp_ov and os.path.exists(tmp_ov):
+                remove_temp_file(tmp_ov)
 
         if video_file and facebook_video:
             remove_temp_file(audio_file)
@@ -159,7 +228,6 @@ if __name__ == "__main__":
             fail_msg = f"❌ <b>[Lỗi]</b> Upload YouTube thất bại cho chương: <b>{story_name} - {chapter_name}</b>"
             send_telegram_message(fail_msg)
         else:
-            
             # Ghép thêm playlist_id vào youtube_url nếu có
             if playlist_id and "list=" not in youtube_url:
                 separator = "&" if "?" in youtube_url else "?"

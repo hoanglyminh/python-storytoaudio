@@ -1,16 +1,17 @@
+import argparse
 import asyncio
 import html
 import os
+import random
 import sys
 import time
-import argparse
-import random
 
 from functions.ai_ollama import summarize_chapter_for_shorts
 
 # Import các hàm từ module đã tách
 from functions.audio import convert_to_audio, load_model_zerotts
 from functions.database import get_random_images_from_db
+from functions.image import create_transparent_overlay
 from functions.rest_api import (
     notify_and_exit,
     send_telegram_message,
@@ -19,15 +20,15 @@ from functions.rest_api import (
     wp_get_chapter_data,
     wp_get_list_story,
 )
+from functions.tiktok_playwright import post_to_tiktok_by_playwright
 from functions.utils import remove_temp_file
 from functions.video import create_video_with_ass, get_audio_duration
 from functions.youtube import upload_video_to_youtube
-from functions.tiktok_playwright import post_to_tiktok_by_playwright
 
 from constants import DURATION_IMAGE, FB_PAGE_ASSET_ID
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Tự động tạo & đăng video đọc truyện")
+    parser = argparse.ArgumentParser(description="Tự động tạo & đăng video đọc truyện Shorts")
     parser.add_argument(
         "-m", "--manual",
         action="store_true",
@@ -36,7 +37,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     print("=============================================================")
-    print(" 🚀 HỆ THỐNG TỰ ĐỘNG TẠO VIDEO YOUTUBE ĐỌC TRUYỆN ")
+    print(" 🚀 HỆ THỐNG TỰ ĐỘNG TẠO VIDEO YOUTUBE SHORTS ĐỌC TRUYỆN ")
     print("=============================================================")
 
     list_story = wp_get_list_story(is_short=True)
@@ -92,7 +93,7 @@ if __name__ == "__main__":
         )
 
     print(f"\n📌 Đang xử lý truyện: {story_name} (ID: {story.get('story_id')})")
-    print(f"Chương {chapter_name}: {chapter_name}")
+    print(f"Chương: {chapter_name}")
 
     # Khai báo tên file dự kiến để kiểm tra
     short_base_name = f"{chapter_name}_short"
@@ -101,6 +102,7 @@ if __name__ == "__main__":
 
     short_video = None
     image_file: str | None = None
+    overlay_portrait_path: str | None = None
     num_images = 0
     youtube_url: str | None = None
     is_updated_wp = False
@@ -163,6 +165,15 @@ if __name__ == "__main__":
             )
         image_file = images_path[0]
 
+        # Tạo ảnh overlay tiêu đề (dạng đứng)
+        overlay_portrait = create_transparent_overlay(
+            file_name=f"{chapter_name}_short_ov_dung.png",
+            orientation="portrait",
+            title=story_name,
+            chapter=chapter_name,
+        )
+        overlay_portrait_path = str(overlay_portrait) if overlay_portrait else None
+
         short_video = create_video_with_ass(
             audio_path=audio_file,
             image_paths=images_path,
@@ -172,7 +183,14 @@ if __name__ == "__main__":
             height=1280,
             enable_subtitles=False,
             crop_fill=True,
+            overlay_path=overlay_portrait_path,
+            overlay_duration=4.5,
+            overlay_interval=10.0,
         )
+
+        # Dọn file PNG overlay tạm
+        if overlay_portrait_path and os.path.exists(overlay_portrait_path):
+            remove_temp_file(overlay_portrait_path)
 
         # Xóa file WAV ngay sau khi tạo video MP4 thành công
         if short_video and os.path.exists(short_video) and os.path.getsize(short_video) > 0:
@@ -186,7 +204,6 @@ if __name__ == "__main__":
 
     # 4. Upload video Shorts lên YouTube & TikTok
     if short_video and os.path.exists(short_video) and os.path.getsize(short_video) > 0:
-        # YouTube giới hạn title tối đa 100 ký tự
         short_title = f"Review Truyện {story_name} - {chapter_name} #Shorts #reviewtruyen"
         if len(short_title) > 100:
             short_title = short_title[:97] + "..."
@@ -276,5 +293,5 @@ if __name__ == "__main__":
                 f"Giữ lại file MP4: {short_video}"
             )
 
-        print(f"🎉 Hoàn tất upload YouTube, cập nhật WP & TikTok!\n")
+        print("🎉 Hoàn tất upload YouTube, cập nhật WP & TikTok!\n")
         print(f"⏱️ Tổng thời gian thực hiện: {elapsed:.2f} giây (tương đương {elapsed/60:.2f} phút)")

@@ -109,10 +109,13 @@ def clean_content(raw_content: str | None) -> str:
 
 def split_content(content: str, chunk_size: int = 5) -> list[str]:
     """
-    Chia văn bản {content} thành các đoạn nhỏ dựa trên số lượng {chunk_size} dòng. Trả về danh sách các đoạn văn bản.
-    param content: Văn bản cần chia.
-    param chunk_size: Số lượng dòng trong mỗi đoạn.
-    return: Danh sách các đoạn văn bản.
+    Chia văn bản {content} thành các đoạn nhỏ dựa trên số lượng {chunk_size} dòng.
+    Trả về danh sách các đoạn văn bản.
+    Param: 
+        content: Văn bản cần chia.
+        chunk_size: Số lượng dòng trong mỗi đoạn.
+    Returns: 
+        list: Danh sách các đoạn văn bản.
     """
     lines = [line.strip() for line in content.splitlines() if line.strip()]
     return [
@@ -134,12 +137,12 @@ def remove_temp_file(file_path):
             print(f"⚠️ Không thể xóa file {file_path}: {e}")
 
 def save_scenes_to_json(
-    scenes_data: list, chapter_name: str, output_dir: str = "outputs"
+    scenes_data: list, filename: str, output_dir: str = "outputs"
 ) -> str:
     """Lưu danh sách phân cảnh ra file JSON để lưu trữ dữ liệu."""
     os.makedirs(output_dir, exist_ok=True)
     safe_title = (
-        "".join([c if c.isalnum() else "_" for c in chapter_name])
+        "".join([c if c.isalnum() else "_" for c in filename])
         .strip("_")
         .lower()
     )

@@ -8,63 +8,88 @@ from functions.database import get_random_topic
 
 from constants import OLLAMA_SETUP, OLLAMA_MODEL
 
-class NonVietnameseOutputError(RuntimeError):
-    """Ném ra khi stream sinh ký tự ngoài tiếng Việt."""
-
-def classify_sentence_with_ollama(chapter_text: str, prev_sentences: list[str] | None = None):
+def classify_sentence_with_ollama(
+        target_sentences: list[str] | str,
+        prev_sentences: list[str] | None = None,
+        next_sentences: list[str] | None = None,
+    ):
     """
-    Đánh giá một câu văn đầu vào bằng Ollama (tối ưu cho truyện Bàn Long).
+    Phân loại giọng đọc cho một hoặc nhiều câu bằng Ollama.
+    Dùng tối đa 5 câu trước và 5 câu sau làm ngữ cảnh.
     Returns:
-        {
-            "speaker": "narrator" | "male" | "female",
-            "emotion": "neutral" | "excited" | "sad" | "question",
-            "text": "Nguyên văn câu đầu vào"
-        }
+        [
+            {
+                "text": "Nguyên văn câu",
+                "voice": 
+                    "male" = "Nam
+                    "female" = "Nữ"
+                    "narrator" = "Người dẫn truyện",
+                "emotion": 
+                    "neutral" = "trung lập"
+                    "excited" = "phấn khích"
+                    "sad" = "buồn" 
+                    "question" = "câu hỏi"
+            }
+        ]
     """
-    # Rút gọn prompt, bổ sung từ điển nhân vật Bàn Long để giảm nhầm giới tính
-    system_instruction = """Bạn là bộ phân loại giọng đọc audio cho truyện.
-Chỉ phân loại câu [MỤC TIÊU] (dựa thêm vào [NGỮ CẢNH TRƯỚC] nếu có để đoán đúng người nói).
-Trả về ĐÚNG 1 JSON object gồm 2 trường:
-{"speaker": "narrator|male|female", "emotion": "neutral|excited|sad|question"}
 
-Quy tắc speaker:
+    # Cho phép truyền vào cả string lẻ hoặc list string
+    if isinstance(target_sentences, str):
+        targets = [target_sentences]
+    else:
+        targets = list(target_sentences)
+
+    if not targets:
+        return []
+
+    # Rút gọn prompt, bổ sung từ điển nhân vật Bàn Long để giảm nhầm giới tính
+    system_instruction ="""Bạn là bộ phân loại giọng đọc audio cho truyện.
+Hãy dựa vào [NGỮ CẢNH 5 CÂU TRƯỚC] và [NGỮ CẢNH 5 CÂU SAU] để phân loại TỪNG CÂU trong phần [MỤC TIÊU CẦN PHÂN LOẠI].
+
+KHÔNG phân loại các câu ở phần ngữ cảnh trước/sau.
+
+Trả về ĐÚNG 1 JSON object có key "items" là một danh sách (list), số lượng phần tử BẰNG ĐÚNG số câu trong [MỤC TIÊU CẦN PHÂN LOẠI]:
+{
+  "items": [
+    {"voice": "narrator|male|female", "emotion": "neutral|excited|sad|question"}
+  ]
+}
+
+Quy tắc voice:
 - "narrator": Lời dẫn truyện, miêu tả cảnh, hành động, suy nghĩ nội tâm không nằm trong dấu ngoặc kép thoại.
-- "male": Lời thoại trực tiếp (thường trong ngoặc kép hoặc sau dấu hai chấm/gạch đầu dòng) của nhân vật nam (Lâm Lôi, Bối Bối, Hoắc Cách, Đức Tư Nhĩ, Bối Lỗ Đặc, Oa Đốn, Gia Lợi, Tát Đức Lặc...).
-- "female": Lời thoại trực tiếp của nhân vật nữ (Đề Lệ Á, Ni Ni, A Lệ Tư, Bối Kỳ, Địch Khắc Tây...).
+- "male": Lời thoại trực tiếp (trong ngoặc kép hoặc sau dấu hai chấm/gạch đầu dòng) của nhân vật nam.
+- "female": Lời thoại trực tiếp của nhân vật nữ.
 
 Quy tắc emotion:
 - "question": Câu hỏi, nghi vấn, phân vân.
 - "excited": Phấn khích, hô lớn, giận dữ, chiến đấu cao trào, kinh ngạc mạnh.
 - "sad": Buồn bã, đau khổ, bi thương, thở dài thất vọng.
-- "neutral": Kể chuyện bình thường, đối thoại điềm tĩnh.
+- "neutral": Kể chuyện bình thường, đối thoại điềm tĩnh."""
 
-Ví dụ:
-[NGỮ CẢNH TRƯỚC]: Đề Lệ Á khẽ cắn môi, ánh mắt đầy lo lắng nhìn Lâm Lôi.
-[MỤC TIÊU]: "Huynh thật sự muốn tiến vào Ma Thú sơn mạch sao?"
--> {"speaker": "female", "emotion": "question"}
+    # Lấy tối đa 5 câu trước và 5 câu sau
+    prev_block = "\n".join(f"- {s}" for s in prev_sentences[-5:]) if prev_sentences else "Không có"
+    next_block = "\n".join(f"- {s}" for s in next_sentences[:5]) if next_sentences else "Không có"
+    target_block = "\n".join(f"{i+1}. {s}" for i, s in enumerate(targets))
 
-[NGỮ CẢNH TRƯỚC]: Không có
-[MỤC TIÊU]: Dưới ánh trăng lạnh lẽo, Hắc Long gầm lên một tiếng vang động cả thung lũng.
--> {"speaker": "narrator", "emotion": "excited"}"""
-
-    context_block = "Không có"
-    if prev_sentences:
-        context_block = " ".join(prev_sentences[-2:]).strip()
-
-    user_prompt = f"[NGỮ CẢNH TRƯỚC]: {context_block}\n[MỤC TIÊU]: {chapter_text}"
+    user_prompt = (
+        f"[NGỮ CẢNH 5 CÂU TRƯỚC]:\n{prev_block}\n\n"
+        f"[MỤC TIÊU CẦN PHÂN LOẠI ({len(targets)} câu)]:\n{target_block}\n\n"
+        f"[NGỮ CẢNH 5 CÂU SAU]:\n{next_block}"
+    )
 
     try:
+        
         response = ollama.chat(
-            model=OLLAMA_MODEL,
+            model="qwen2.5:7b",
             format="json",
             messages=[
                 {"role": "system", "content": system_instruction},
                 {"role": "user", "content": user_prompt}
             ],
             options={
-                "num_ctx": 2048,
-                "num_predict": 64,
-                "repeat_penalty": 1.15,
+                "num_ctx": 4096,     # Tăng ngữ cảnh lên để chứa đủ 5 câu trước + 5 câu sau + mục tiêu
+                "num_predict": 256,  # Tăng token đầu ra để không bị cắt JSON khi trả về list
+                "repeat_penalty": 1.1,
                 "temperature": 0.0,
                 "top_p": 0.8,
             }
@@ -78,32 +103,60 @@ Ví dụ:
             raw_content = raw_content.strip()
 
         parsed = json.loads(raw_content)
+        raw_items = parsed.get("items", [])
 
-        # Kiểm tra giá trị hợp lệ (validate) tránh model trả về nhãn lạ
-        speaker = parsed.get("speaker", "narrator")
-        if speaker not in {"narrator", "male", "female"}:
-            speaker = "narrator"
+        valid_voices = {"male", "female", "narrator"}
+        valid_emotions = {"neutral", "excited", "sad", "question"}
 
-        emotion = parsed.get("emotion", "neutral")
-        if emotion not in {"neutral", "excited", "sad", "question"}:
-            emotion = "neutral"
+        results = []
+        # Map kết quả theo đúng thứ tự câu gốc (đảm bảo không bị lệch hoặc mất chữ của text)
+        for i, original_text in enumerate(targets):
+            item = raw_items[i] if i < len(raw_items) and isinstance(raw_items[i], dict) else {}
 
-        return {
-            "speaker": speaker,
-            "emotion": emotion,
-            "text": chapter_text
-        }
+            voice = item.get("voice", "narrator")
+            if voice == "narrator":  # Phòng trường hợp model vẫn quen trả về tiếng Anh
+                voice = "narrator"
+            if voice not in valid_voices:
+                voice = "narrator"
+
+            emotion = item.get("emotion", "neutral")
+            if emotion not in valid_emotions:
+                emotion = "neutral"
+
+            results.append({
+                "text": original_text,
+                "voice": voice,
+                "emotion": emotion
+            })
+
+        return results
 
     except Exception as e:
-        print(f"  ⚠️ Lỗi Ollama xử lý câu: '{chapter_text[:20]}...' -> Mặc định gán Narrator. (Lỗi: {e})")
-        return {
-            "speaker": "narrator",
-            "emotion": "neutral",
-            "text": chapter_text
-        }
+        print(f"  ⚠️ Lỗi Ollama xử lý batch {len(targets)} câu -> Mặc định gán người dẫn truyện. (Lỗi: {e})")
+        return [
+            {
+                "text": s,
+                "voice": "narrator",
+                "emotion": "neutral"
+            }
+            for s in targets
+        ]
 
-def generate_scene_prompts_from_chapter(content: str) -> list[dict]:
-    """Gửi toàn bộ nội dung chương sang Ollama để chia phân cảnh và tạo prompt SDXL."""
+def generate_scene_prompts_sdxl_from_chapter(content: str) -> list[dict]:
+    """
+    Phân chia phân cảnh và tạo prompt SDX từ nội dung bằng Ollama.
+    Args:
+        content: str = Nội dung cần phân tích
+    Returns:
+        scenes: danh sách phân cảnh
+            [
+                {
+                    scene_id:
+                    scene_type:
+                    sdxl_prompt: 
+                }
+            ]
+    """
 
     system_instruction = (
         "You are an expert AI prompt engineer for Stable Diffusion XL focusing EXCLUSIVELY on epic environments and scenery. "
@@ -167,7 +220,7 @@ def generate_prompts_image(content: str) -> list | None:
     new_content = filter_story_text(content, max_words=2000)
 
     # Gọi hàm chia phân cảnh chương truyện
-    scenes = generate_scene_prompts_from_chapter(new_content)
+    scenes = generate_scene_prompts_sdxl_from_chapter(new_content)
 
     # Kiểm tra danh sách kết quả trả về
     if isinstance(scenes, list) and len(scenes) > 0:
@@ -175,13 +228,16 @@ def generate_prompts_image(content: str) -> list | None:
 
     return None
 
-def generate_story_type(raise_on_non_viet: bool = True)-> str | None:
+def generate_story_type(category: str= "horror")-> str | None:
+    """
+        Sáng tác truyện ngắn theo thể loại {category}
+    """
 
     NON_VIET_PATTERN = re.compile(
         r'[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff\uac00-\ud7af]'
     )
 
-    topic = get_random_topic()
+    topic = get_random_topic(category=category)
 
     system_prompt = """Bạn là một nhà văn chuyên viết truyện ngắn kinh dị, ma quái xuất sắc của Việt Nam.
         Quy tắc bắt buộc:
@@ -203,7 +259,8 @@ def generate_story_type(raise_on_non_viet: bool = True)-> str | None:
         '1/3 cuối bùng nổ cao trào, lật mở cú twist bất ngờ và kết thúc dứt khoát ngay tại đó.'
     )
 
-    print(f"\n{user_prompt}")
+    print(f"\nSystem_prompt: {system_prompt}")
+    print(f"\nUser_prompt: {user_prompt}")
     print("\nĐang suy nghĩ...\n")
 
     stream = ollama.chat(
@@ -233,9 +290,7 @@ def generate_story_type(raise_on_non_viet: bool = True)-> str | None:
             token = msg.get('content') or ''
 
             if NON_VIET_PATTERN.search(token):
-                print(f"\n[STOP] Phát hiện ký tự ngoài tiếng Việt: {token!r}")
-                if raise_on_non_viet:
-                    raise NonVietnameseOutputError(f"Ký tự lạ: {token!r}")
+                print(f"\n[STOP] Phát hiện ký tự ngoài tiếng Việt: {token}")
                 return None
 
             print(token, end='', flush=True)
@@ -320,23 +375,25 @@ def summarize_chapter_for_shorts(
     content: str,
     story_name: str = "",
     chapter_name: str = "",
+    min_world: int = 250,
+    max_world: int = 350
 ) -> str:
-    """Tóm tắt nội dung chapter bằng Ollama (qwen2.5:14b) khoảng 350-400 từ
-
-    tối ưu để đọc TTS làm YouTube Shorts (dưới 3 phút).
+    """
+    Tóm tắt nội dung chapter bằng Ollama khoảng {min_world} đến {max_world} từ
+    tối ưu để tạo file wav bằng TTS làm YouTube Shorts (dưới 3 phút).
     """
     system_prompt = (
-        "Bạn là một biên kịch chuyên nghiệp chuyên viết kịch bản review/tóm tắt"
-        " truyện cho YouTube Shorts. Nhiệm vụ của bạn là tóm tắt lại nội dung"
-        " chương truyện được cung cấp thành một đoạn văn kể chuyện liền mạch,"
-        " cuốn hút.\n\nYÊU CẦU BẮT BUỘC:\n1. Độ dài: CHÍNH XÁC trong khoảng 250"
-        " đến 350 từ tiếng Việt.\n2. Mở đầu bằng 1 câu hook gây tò mò hoặc kịch"
-        " tính ngay lập tức.\n3. Giữ lại các tình tiết chính, cao trào và kết"
-        " thúc mở để người nghe muốn xem tiếp.\n4. Văn phong tự nhiên như người"
-        " kể chuyện, dễ nghe khi chuyển sang giọng đọc (TTS).\n5. CHỈ trả về nội"
-        " dung tóm tắt bằng tiếng Việt thuần túy. Không viết lời mở đầu kiểu 'Dưới"
-        " đây là bản tóm tắt...', không dùng ký tự Markdown (như *, #, -), không"
-        " chèn tiếng Anh hay chữ Hán/Trung."
+        f"Bạn là một biên kịch chuyên nghiệp chuyên viết kịch bản review/tóm tắt"
+        f" truyện cho YouTube Shorts. Nhiệm vụ của bạn là tóm tắt lại nội dung"
+        f" chương truyện được cung cấp thành một đoạn văn kể chuyện liền mạch,"
+        f" cuốn hút.\n\nYÊU CẦU BẮT BUỘC:\n1. Độ dài: CHÍNH XÁC trong khoảng {min_world}"
+        f" đến {max_world} từ tiếng Việt.\n2. Mở đầu bằng 1 câu hook gây tò mò hoặc kịch"
+        f" tính ngay lập tức.\n3. Giữ lại các tình tiết chính, cao trào và kết"
+        f" thúc mở để người nghe muốn xem tiếp.\n4. Văn phong tự nhiên như người"
+        f" kể chuyện, dễ nghe khi chuyển sang giọng đọc (TTS).\n5. CHỈ trả về nội"
+        f" dung tóm tắt bằng tiếng Việt thuần túy. Không viết lời mở đầu kiểu 'Dưới"
+        f" đây là bản tóm tắt...', không dùng ký tự Markdown (như *, #, -), không"
+        f" chèn tiếng Anh hay chữ Hán/Trung."
     )
 
     context_header = ""

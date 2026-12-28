@@ -4,7 +4,8 @@ IMAGES_DIR = "./dataset/images"
 VIDEOS_DIR="./dataset/videos"
 AUDIO_DIR="./dataset/audios"
 JSON_DIR="./dataset/jsons"
-OUTPUT_DIR = "./dataset/output"
+FONT_DIR = "./dataset/fonts"
+OUTPUT_DIR = "./outputs"
 
 LOCAL_MODEL_IMAGE_PATH = "./models/playground-v2.5"
 

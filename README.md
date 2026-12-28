@@ -2,6 +2,12 @@
 
 Một công cụ tự động hóa quy trình sản xuất và phân phối nội dung đa nền tảng (End-to-End Content Automation). Ứng dụng tự động lấy bài viết mới từ website WordPress, chuyển đổi văn bản thành giọng nói (TTS), dựng thành video hoàn chỉnh, tự động tải lên YouTube và đăng bài kèm video lên Facebook Fanpage thông qua Playwright.
 
+# Cài đặt các module cần dùng
+
+```
+pip install -r requirements.txt
+```
+
 ---
 
 ## ✨ Tính năng nổi bật

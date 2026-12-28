@@ -232,11 +232,16 @@ def create_video_with_ass(
     height: int = DEFAULT_HEIGHT,
     enable_subtitles: bool = True,
     crop_fill: bool = False,
+    overlay_path: str | None = None,
+    overlay_duration: float = 5.0,
+    overlay_interval: float = 12.0,  # Thời gian ẩn giữa 2 lần hiện (giây)
 ) -> str | None:
+
     if not output_mp4_path.lower().endswith(".mp4"):
         output_mp4_path += ".mp4"
 
     use_subtitles = bool(enable_subtitles and ass_path and os.path.exists(ass_path))
+    use_overlay = bool(overlay_path and os.path.exists(overlay_path))
 
     if not os.path.exists(audio_path) or not image_paths:
         print("❌ Lỗi: Thiếu file audio hoặc danh sách ảnh trống!")
@@ -256,7 +261,8 @@ def create_video_with_ass(
     mode_label = "crop" if crop_fill else "pad"
     print(
         f"\n🎬 Đang render Video MP4 ({width}x{height}, {mode_label}, "
-        f"sub={'BẬT' if burn_subtitles else 'TẮT'}) với {len(valid_images)} ảnh: {output_mp4_path}..."
+        f"sub={'BẬT' if burn_subtitles else 'TẮT'}, "
+        f"overlay={'BẬT (lặp)' if use_overlay else 'TẮT'}) với {len(valid_images)} ảnh: {output_mp4_path}..."
     )
     print(
         f"🔧 Dùng FFmpeg: {ffmpeg_exe} "
@@ -272,13 +278,23 @@ def create_video_with_ass(
     cmd = [ffmpeg_exe, "-y"]
 
     transition_duration = 1
+    fps = 30
     n = len(valid_images)
     clip_len = duration_per_image + transition_duration
 
+    # Input 0 .. n-1: các ảnh nền
     for img in valid_images:
         cmd.extend(["-loop", "1", "-t", str(clip_len), "-i", img])
 
+    # Input n: file audio
     cmd.extend(["-i", audio_path])
+
+    # Input n+1: ảnh overlay chữ trong suốt (1 chu kỳ = thời gian hiện + thời gian ẩn)
+    overlay_idx = None
+    cycle_duration = overlay_duration + overlay_interval
+    if use_overlay:
+        overlay_idx = n + 1
+        cmd.extend(["-loop", "1", "-t", str(cycle_duration), "-i", overlay_path])
 
     filter_parts = []
     for i in range(n):
@@ -292,7 +308,7 @@ def create_video_with_ass(
                 f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
                 f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
             )
-        filter_parts.append(f"[{i}:v]{scale_crop},setsar=1,fps=30,format=yuv420p[v{i}]")
+        filter_parts.append(f"[{i}:v]{scale_crop},setsar=1,fps={fps},format=yuv420p[v{i}]")
 
     if n == 1:
         video_filtered = "[v0]"
@@ -308,6 +324,28 @@ def create_video_with_ass(
             )
             current_stream = out_stream
         video_filtered = "[v_transition]"
+
+    # Chèn lớp chữ overlay lặp vô hạn đến hết video
+    if use_overlay and overlay_idx is not None:
+        fade_in_start = 0.0
+        fade_dur = 0.8
+        fade_out_start = max(fade_dur, overlay_duration - fade_dur)
+        cycle_frames = int(cycle_duration * fps)
+
+        # Tạo 1 chu kỳ: fade in -> giữ -> fade out -> ẩn hết phần còn lại (alpha=0)
+        # sau đó loop=-1 để lặp lại chu kỳ đó đến hết video
+        filter_parts.append(
+            f"[{overlay_idx}:v]scale={width}:{height},fps={fps},format=rgba,"
+            f"fade=t=in:st={fade_in_start}:d={fade_dur}:alpha=1,"
+            f"fade=t=out:st={fade_out_start}:d={fade_dur}:alpha=1,"
+            f"loop=loop=-1:size={cycle_frames}:start=0,"
+            f"setpts=N/({fps}*TB)[ov]"
+        )
+        # shortest=1 để luồng video kết thúc theo video nền (không bị loop vô hạn)
+        filter_parts.append(
+            f"{video_filtered}[ov]overlay=0:0:shortest=1[v_ov]"
+        )
+        video_filtered = "[v_ov]"
 
     if burn_subtitles:
         safe_ass = _escape_ffmpeg_subtitles_path(ass_path)
