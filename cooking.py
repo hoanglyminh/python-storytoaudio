@@ -2,6 +2,8 @@ import json
 from ollama import chat
 from pydantic import BaseModel
 
+from constants import OLLAMA_MODEL
+
 # Định nghĩa cấu trúc JSON chuẩn
 class CookingAction(BaseModel):
     step_number: int
@@ -12,7 +14,8 @@ class RecipeActionList(BaseModel):
     actions: list[CookingAction]
 
 def export_recipe_to_json(article_text: str, output_json_path: str = "cooking_steps.json"):
-    print("🤖 Đang kết nối với Ollama (qwen2.5:14b) để phân tích bài viết...")
+    
+    print(f"🤖 Đang kết nối với Ollama {OLLAMA_MODEL} để phân tích bài viết...")
     
     system_prompt = (
         "Bạn là một chuyên gia ẩm thực và chuyên gia viết prompt cho AI vẽ ảnh Stable Diffusion XL (SDXL). "
@@ -31,14 +34,16 @@ def export_recipe_to_json(article_text: str, output_json_path: str = "cooking_st
     \"\"\"{article_text}\"\"\"
     """
 
+    print(f"system_prompt: {system_prompt}")
+    print(f"user_prompt: {user_prompt}")
+
     response = chat(
-        model="qwen2.5:14b",
+        model=OLLAMA_MODEL,
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
         format=RecipeActionList.model_json_schema(),
-        keep_alive=0, # Giải phóng ngay RAM/VRAM của Ollama sau khi xong
         options={"temperature": 0.3}
     )
 
@@ -55,6 +60,7 @@ def export_recipe_to_json(article_text: str, output_json_path: str = "cooking_st
     return output_json_path
 
 if __name__ == "__main__":
+    
     bai_viet_mau = """
     Món thịt bò xào hành tây truyền thống rất đưa cơm. Đầu tiên, thịt bò thăn thái lát mỏng vừa ăn, 
     ướp chút tỏi băm, nước tương và dầu mè trong 10 phút. Hành tây bóc vỏ, dùng dao thái cau tây đều tay. 

@@ -12,9 +12,12 @@ from functions.ai_ollama import summarize_chapter_for_shorts
 from functions.audio import convert_to_audio, load_model_zerotts
 from functions.database import get_random_images_from_db
 from functions.rest_api import (
+    notify_and_exit,
+    send_telegram_message,
+    send_telegram_photo,
     update_link_youtube_to_wp,
     wp_get_chapter_data,
-    wp_get_list_story
+    wp_get_list_story,
 )
 from functions.utils import remove_temp_file
 from functions.video import create_video_with_ass, get_audio_duration
@@ -38,8 +41,9 @@ if __name__ == "__main__":
 
     list_story = wp_get_list_story(is_short=True)
     if not list_story:
-        print("⚠️ [Cảnh báo] Không có truyện nào hoặc không thể kết nối tới API lấy danh sách truyện!")
-        sys.exit(0)
+        notify_and_exit(
+            "⚠️ <b>[Cảnh báo - Shorts]</b> Không có truyện nào hoặc không thể kết nối tới API lấy danh sách truyện!"
+        )
 
     story = None
 
@@ -77,14 +81,18 @@ if __name__ == "__main__":
     playlist_youtube_url = story.get("playlist_youtube")
 
     if not chapter_json_url:
-        print(f"[Lỗi] Không tìm thấy đường dẫn 'chapter_json' trong truyện: {story_name}")
-
-    print(f"\n📌 Đang xử lý truyện: {story_name} (ID: {story.get('story_id')})")
-    print(f"🔗 URL JSON chương: {chapter_json_url}")
+        notify_and_exit(
+            f"❌ <b>[Lỗi - Shorts]</b> Không tìm thấy đường dẫn 'chapter_json' trong truyện: <b>{story_name}</b>"
+        )
 
     chapter_name, content, story_id, chapter_number = wp_get_chapter_data(chapter_json_url)
     if not chapter_name or not content:
-        print(f"❌ [Lỗi] Không thể lấy dữ liệu từ URL chương truyện của: {story_name}")
+        notify_and_exit(
+            f"❌ <b>[Lỗi - Shorts]</b> Không thể lấy dữ liệu từ URL chương truyện của: <b>{story_name}</b>"
+        )
+
+    print(f"\n📌 Đang xử lý truyện: {story_name} (ID: {story.get('story_id')})")
+    print(f"Chương {chapter_name}: {chapter_name}")
 
     # Khai báo tên file dự kiến để kiểm tra
     short_base_name = f"{chapter_name}_short"
@@ -92,11 +100,18 @@ if __name__ == "__main__":
     video_path = f"{short_base_name}.mp4"
 
     short_video = None
+    image_file: str | None = None
+    num_images = 0
+    youtube_url: str | None = None
+    is_updated_wp = False
+    tiktok_ok = False
 
     # 1. Nếu file VIDEO đã tồn tại -> bỏ qua tạo audio & video, đi thẳng tới upload
     if os.path.exists(video_path) and os.path.getsize(video_path) > 0:
         print(f"⏩ Video Shorts đã tồn tại: {video_path}. Chuyển thẳng sang bước upload YouTube...")
         short_video = video_path
+        video_duration = get_audio_duration(short_video)
+        num_images = max(1, int(video_duration // DURATION_IMAGE) + 1)
 
     # 2. Nếu chưa có VIDEO -> kiểm tra WAV hoặc tạo mới từ đầu
     else:
@@ -106,55 +121,68 @@ if __name__ == "__main__":
             audio_file = wav_path
         else:
             summary_text = summarize_chapter_for_shorts(content, story_name, chapter_name)
-            if summary_text:
-                tts = load_model_zerotts()
-                result = asyncio.run(
-                    convert_to_audio(
-                        story_name=story_name,
-                        chapter_name=chapter_name,
-                        content=summary_text,
-                        tts=tts,
-                        ad_interval=0,
-                        text_intro="",
-                        text_ad="",
-                        text_outtro="",
-                        create_subtitle=False,
-                        prefix="short",
-                    )
+            if not summary_text:
+                notify_and_exit(
+                    f"⛔ <b>[Lỗi - Shorts]</b> Tóm tắt nội dung thất bại cho: <b>{story_name} - {chapter_name}</b>"
                 )
-                if result:
-                    audio_file, _ = result
+
+            tts = load_model_zerotts()
+            result = asyncio.run(
+                convert_to_audio(
+                    story_name=story_name,
+                    chapter_name=chapter_name,
+                    content=summary_text,
+                    tts=tts,
+                    ad_interval=0,
+                    text_intro="",
+                    text_ad="",
+                    text_outtro="",
+                    create_subtitle=False,
+                    prefix="short",
+                )
+            )
+            if result:
+                audio_file, _ = result
 
         # 3. Nếu đã có audio_file (mới tạo hoặc có sẵn) -> tiến hành tạo video Shorts
-        if audio_file:
-            print(f"🎬 Sẵn sàng ghép video Shorts với file audio: {audio_file}")
-
-            audio_duration = get_audio_duration(audio_file)
-            num_images = max(1, int(audio_duration // DURATION_IMAGE) + 1)
-            print(f"⏱️ Thời lượng Audio: {audio_duration:.2f}s -> Cần lấy {num_images} ảnh từ database.")
-            images_path = get_random_images_from_db(limit=num_images)
-
-            if not images_path:
-                print(
-                    f"⛔ [Lỗi] Không thể query được danh sách hình ảnh từ database cho: {story_name}"
-                )
-
-            short_video = create_video_with_ass(
-                audio_path=audio_file,
-                image_paths=images_path,
-                ass_path="",
-                output_mp4_path=short_base_name,
-                width=720,
-                height=1280,
-                enable_subtitles=False,
-                crop_fill=True,
+        if not audio_file:
+            notify_and_exit(
+                f"⛔ <b>[Lỗi - Shorts]</b> Dừng tiến trình do lỗi tạo file Audio cho: <b>{story_name} - {chapter_name}</b>"
             )
 
-            # Xóa file WAV ngay sau khi tạo video MP4 thành công
-            if short_video and os.path.exists(short_video) and os.path.getsize(short_video) > 0:
-                if os.path.exists(audio_file):
-                    remove_temp_file(audio_file)
-                    print(f"🗑️ Đã xóa file WAV tạm: {audio_file}")
+        print(f"🎬 Sẵn sàng ghép video Shorts với file audio: {audio_file}")
+
+        audio_duration = get_audio_duration(audio_file)
+        num_images = max(1, int(audio_duration // DURATION_IMAGE) + 1)
+        print(f"⏱️ Thời lượng Audio: {audio_duration:.2f}s -> Cần lấy {num_images} ảnh từ database.")
+        images_path = get_random_images_from_db(limit=num_images)
+
+        if not images_path:
+            notify_and_exit(
+                f"⛔ <b>[Lỗi - Shorts]</b> Không thể query được danh sách hình ảnh từ database cho: <b>{story_name}</b>"
+            )
+        image_file = images_path[0]
+
+        short_video = create_video_with_ass(
+            audio_path=audio_file,
+            image_paths=images_path,
+            ass_path="",
+            output_mp4_path=short_base_name,
+            width=720,
+            height=1280,
+            enable_subtitles=False,
+            crop_fill=True,
+        )
+
+        # Xóa file WAV ngay sau khi tạo video MP4 thành công
+        if short_video and os.path.exists(short_video) and os.path.getsize(short_video) > 0:
+            if os.path.exists(audio_file):
+                remove_temp_file(audio_file)
+                print(f"🗑️ Đã xóa file WAV tạm: {audio_file}")
+        else:
+            notify_and_exit(
+                f"⛔ <b>[Lỗi - Shorts]</b> Lỗi ở bước ghép Video MP4 cho: <b>{story_name} - {chapter_name}</b>"
+            )
 
     # 4. Upload video Shorts lên YouTube & TikTok
     if short_video and os.path.exists(short_video) and os.path.getsize(short_video) > 0:
@@ -183,8 +211,11 @@ if __name__ == "__main__":
             tags=["shorts", "reviewtruyen", "tomtattruyen", "audiobook", "truyen"],
         )
 
-        is_updated_wp = False
-        if youtube_url:
+        if not youtube_url:
+            send_telegram_message(
+                f"❌ <b>[Lỗi - Shorts]</b> Upload YouTube thất bại cho chương: <b>{story_name} - {chapter_name}</b>"
+            )
+        else:
             is_updated_wp = update_link_youtube_to_wp(
                 story_id=story_id,
                 chapter_number=chapter_number,
@@ -211,6 +242,28 @@ if __name__ == "__main__":
             headless=True,
         )
 
+        elapsed = time.perf_counter() - start_time
+        yt_status = "✅ Thành công" if youtube_url else "❌ Thất bại"
+        wp_status = "✅ Đã cập nhật WP" if is_updated_wp else "⚠️ Lỗi/Bỏ qua"
+        tt_status = "✅ Thành công" if tiktok_ok else "⚠️ Thất bại"
+
+        summary_msg = (
+            f"🎬 <b>[Hoàn tất Shorts]</b>\n"
+            f"📖 Truyện: <b>{story_name}</b>\n"
+            f"📌 Chương: <b>{chapter_name}</b>\n"
+            f"🖼️ Số lượng ảnh: <b>{num_images}</b>\n"
+            f"▶️ YT Shorts: {yt_status}"
+            + (f"\n🔗 Link: {youtube_url}" if youtube_url else "")
+            + f"\n🌐 WordPress: {wp_status}\n"
+            f"🎵 TikTok: {tt_status}\n"
+            f"⏱️ Thời gian: <b>{elapsed:.1f}s</b>"
+        )
+
+        if image_file and os.path.exists(image_file):
+            send_telegram_photo(image_file, summary_msg)
+        else:
+            send_telegram_message(summary_msg)
+
         if youtube_url and is_updated_wp and tiktok_ok:
             if os.path.exists(short_video):
                 remove_temp_file(short_video)
@@ -222,8 +275,6 @@ if __name__ == "__main__":
                 f"TikTok: {'OK' if tiktok_ok else 'LỖI'}). "
                 f"Giữ lại file MP4: {short_video}"
             )
-    elapsed = time.perf_counter() - start_time
-    print(
-        f"🎉 Hoàn tất upload YouTube, cập nhật WP & TikTok trong {elapsed:.1f}s!\n"
-        f"🔗 YouTube Shorts: {youtube_url}"
-    )
+
+        print(f"🎉 Hoàn tất upload YouTube, cập nhật WP & TikTok!\n")
+        print(f"⏱️ Tổng thời gian thực hiện: {elapsed:.2f} giây (tương đương {elapsed/60:.2f} phút)")

@@ -10,8 +10,10 @@ from zerotts import ZeroTTS
 from zerotts.chunking import chunk_text, clean_segment_punctuation, normalize_punctuation
 
 from functions.video import generate_ass_from_segments
-from constants import TEXT_INTRO, TEXT_AD ,TEXT_OUTTRO, ZEROTTS_MODEL_DIR
-
+from constants import (
+    TEXT_INTRO, TEXT_AD, TEXT_OUTTRO,
+    ZEROTTS_MODEL_DIR, DEFAULT_VOICE_ZEROTTS
+    )
 def _prepare_chapter_state(wav_filename: str, ass_filename: str) -> bool:
     """
     Kiểm tra cặp file WAV/ASS hiện có.
@@ -101,7 +103,7 @@ def load_model_zerotts(model_name: str = "zerotts"):
     print(f"🧠 Đang nạp model ZeroTTS từ: {ZEROTTS_MODEL_DIR}")
     return ZeroTTS.from_pretrained(resolved_path)
 
-def split_content_by_punctuation(text: str, max_chunk_sec: int = 15, min_chars: int = 12) -> list[str]:
+def split_content_by_punctuation(text: str, max_chunk_sec: int = 15, min_chars: int = 10) -> list[str]:
     """
     Tách văn bản theo ..., ., ?, ! rồi khống chế độ dài bằng zerotts.chunking.
     Return một list các đoạn văn bản đã được chuẩn hóa
@@ -386,6 +388,7 @@ async def convert_to_audio(
     create_subtitle: bool = True,
     prefix: str = "",
 ) -> tuple[str, str] | None:
+    
     """
     Điều phối chuyển nội dung chương truyện thành file WAV và phụ đề ASS bằng ZeroTTS.
     """

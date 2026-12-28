@@ -14,7 +14,7 @@ def _launch_browser(p, headless: bool):
     launch_kwargs = dict(
         user_data_dir=SESSION_DIR,
         headless=headless,
-        viewport={"width": 1280, "height": 850},
+        viewport={"width": 1380, "height": 850},
         args=[
             "--disable-notifications",
             "--disable-blink-features=AutomationControlled",

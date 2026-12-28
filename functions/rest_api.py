@@ -5,8 +5,11 @@ import html
 from constants import WP_API_URL, WP_USER, WP_APP_PASSWORD, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
 from functions.utils import sanitize_filename, clean_content
 
-def notify_and_exit(message: str) -> None:
-    send_telegram_message(message)
+def notify_and_exit(message: str, display: bool = False) -> None:
+    if display:
+        print(message)
+    else:
+        send_telegram_message(message)
     raise SystemExit(1)
 
 def send_telegram_message(message):

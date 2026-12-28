@@ -127,7 +127,7 @@ def post_to_tiktok_by_playwright(
                     timeout=wait_after_post * 1000,
                 )
                 print("✅ [TikTok] Xác nhận đã đăng video lên TikTok thành công!")
-                time.sleep(3)
+                time.sleep(2)
                 context.close()
                 return True
             except Exception:
