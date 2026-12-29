@@ -15,7 +15,9 @@ TIKTOK_UPLOAD_URL = "https://www.tiktok.com/tiktokstudio/upload?from=upload"
 
 
 def login_tiktok_in_existing_session():
-    """Mở đúng profile fb_session hiện có để đăng nhập thêm TikTok 1 lần."""
+    """
+    Mở đúng profile ./fb_session hiện có để đăng nhập thêm TikTok 1 lần.
+    """
     with sync_playwright() as p:
         context = _launch_browser(p, headless=False)
         page = context.pages[0] if context.pages else context.new_page()
@@ -32,7 +34,9 @@ def post_to_tiktok_by_playwright(
     headless: bool = False,
     wait_after_post: int = 30,
 ) -> bool:
-    """Tự động đăng video MP4 lên TikTok Studio dùng chung fb_session."""
+    """
+    Tự động đăng bài viết và video MP4 lên TikTok Studio dùng chung thư mục ./fb_session.
+    """
     abs_video_path = os.path.abspath(video_path)
     if not os.path.exists(abs_video_path):
         print(f"❌ [TikTok] Không tìm thấy file video: {abs_video_path}")

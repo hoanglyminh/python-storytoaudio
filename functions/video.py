@@ -233,8 +233,8 @@ def create_video_with_ass(
     enable_subtitles: bool = True,
     crop_fill: bool = False,
     overlay_path: str | None = None,
-    overlay_duration: float = 5.0,
-    overlay_interval: float = 12.0,  # Thời gian ẩn giữa 2 lần hiện (giây)
+    overlay_duration: float = 10.0,
+    overlay_interval: float = 10.0,  # Thời gian ẩn giữa 2 lần hiện (giây)
 ) -> str | None:
 
     if not output_mp4_path.lower().endswith(".mp4"):

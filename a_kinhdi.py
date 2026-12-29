@@ -13,9 +13,11 @@ for attempt in range(1, MAX_RETRIES + 1):
 
 if full_content:
     parts = full_content.split('\n', 1)
-    title = sanitize_title(parts[0]).strip()
-    raw_content = parts[1].strip() if len(parts) > 1 else ''
+    
+    title = sanitize_title(parts[0]).strip().title()
 
+    raw_content = parts[1].strip() if len(parts) > 1 else ''
+    
     if title and raw_content:
         paragraphs = raw_content.split('\n')
         formatted_blocks = [

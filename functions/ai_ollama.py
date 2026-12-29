@@ -375,8 +375,8 @@ def summarize_chapter_for_shorts(
     content: str,
     story_name: str = "",
     chapter_name: str = "",
-    min_world: int = 250,
-    max_world: int = 350
+    min_word: int = 250,
+    max_word: int = 350
 ) -> str:
     """
     Tóm tắt nội dung chapter bằng Ollama khoảng {min_world} đến {max_world} từ
@@ -386,8 +386,8 @@ def summarize_chapter_for_shorts(
         f"Bạn là một biên kịch chuyên nghiệp chuyên viết kịch bản review/tóm tắt"
         f" truyện cho YouTube Shorts. Nhiệm vụ của bạn là tóm tắt lại nội dung"
         f" chương truyện được cung cấp thành một đoạn văn kể chuyện liền mạch,"
-        f" cuốn hút.\n\nYÊU CẦU BẮT BUỘC:\n1. Độ dài: CHÍNH XÁC trong khoảng {min_world}"
-        f" đến {max_world} từ tiếng Việt.\n2. Mở đầu bằng 1 câu hook gây tò mò hoặc kịch"
+        f" cuốn hút.\n\nYÊU CẦU BẮT BUỘC:\n1. Độ dài: CHÍNH XÁC trong khoảng {min_word}"
+        f" đến {max_word} từ tiếng Việt.\n2. Mở đầu bằng 1 câu hook gây tò mò hoặc kịch"
         f" tính ngay lập tức.\n3. Giữ lại các tình tiết chính, cao trào và kết"
         f" thúc mở để người nghe muốn xem tiếp.\n4. Văn phong tự nhiên như người"
         f" kể chuyện, dễ nghe khi chuyển sang giọng đọc (TTS).\n5. CHỈ trả về nội"
@@ -403,7 +403,7 @@ def summarize_chapter_for_shorts(
 
     user_prompt = (
         f"{context_header}"
-        "Hãy tóm tắt nội dung chương truyện dưới đây trong khoảng 250-350 từ:\n\n"
+        f"Hãy tóm tắt nội dung chương truyện dưới đây trong khoảng {min_word}-{max_word} từ:\n\n"
         f"{content}"
     )
 
@@ -415,11 +415,11 @@ def summarize_chapter_for_shorts(
         ],
         "stream": True,
         "options": {
-            "temperature": (
-                0.2
-            ),  # Thấp để AI bám sát nội dung gốc, hạn chế bịa tình tiết
+            "temperature": 0.25,
             "top_p": 0.9,
-            "num_ctx": 16384,  # Đủ rộng để chứa trọn 1 chapter truyện dài
+            "repeat_penalty": 1.15,
+            "num_ctx": 16384,
+            "num_predict": int(max_word * 2.0),
         },
     }
 

@@ -68,8 +68,10 @@ def sanitize_title(raw_title: str) -> str:
 def sanitize_filename(filename: str) -> str:
     """
     Làm sạch tên file để tránh lỗi hệ thống tập tin.
-    param filename: Tên file cần làm sạch.
-    return: Tên file đã được làm sạch.
+    Args:
+        filename: Tên file cần làm sạch.
+    Returns:
+        str: Tên file đã được làm sạch.
     """
     cleaned = re.sub(r'[\\/*?:"\'<>|]', "", filename)
     result = " ".join(cleaned.split()).strip()

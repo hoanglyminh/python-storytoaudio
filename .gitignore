@@ -18,6 +18,7 @@ models/*
 !models/.gitkeep
 dataset/*
 fb_session/*
+chrome_profile/*
 audio_assets/*
 constants.py
 demo/*

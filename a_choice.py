@@ -8,7 +8,7 @@ import time
 from functions.audio import convert_to_audio, load_model_zerotts
 from functions.database import get_random_images_from_db
 from functions.facebook_playwright import post_to_fanpage_by_playwright
-from functions.image import create_transparent_overlay
+from functions.image_cover import create_transparent_overlay
 from functions.rest_api import (
     notify_and_exit,
     send_telegram_message,
