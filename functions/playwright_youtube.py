@@ -1,35 +1,10 @@
 import time
 import random
 from pathlib import Path
-import requests
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 from playwright_stealth import Stealth
 
-API_URL = "https://xemtruyenmoi.com/wp-json/lmh-story/v1/youtube-links"
-IS_SHORT = False   # Đổi thành True nếu muốn lấy yb_short_url
-PER_PAGE = 5       # Số lượng video muốn lấy mỗi lần chạy
-
-# Thư mục lưu cookie, lịch sử, phiên duyệt web (giống profile Chrome thật)
 USER_DATA_DIR = Path("./chrome_profile")
-
-def load_videos(is_short: bool = False, per_page: int = 5) -> list[dict]:
-    """Lấy danh sách video từ WordPress REST API."""
-    params = {"per_page": per_page}
-    if is_short:
-        params["short"] = 1
-
-    try:
-        resp = requests.get(API_URL, params=params, timeout=15)
-        resp.raise_for_status()
-        payload = resp.json()
-
-        if payload.get("success") and isinstance(payload.get("data"), list):
-            # Lọc chỉ giữ lại các bản ghi có url hợp lệ
-            return [item for item in payload["data"] if item.get("url")]
-        return []
-    except Exception as e:
-        print(f"Lỗi khi gọi API lấy danh sách video: {e}")
-        return []
 
 def random_mouse_move(page):
     """Di chuyển chuột ngẫu nhiên giống người dùng thật."""
@@ -69,16 +44,15 @@ def simulate_human_watching(page, duration: float):
             pass
 
 def watch_video(page, index: int, url: str, chapter_name: str = ""):
-    title = f"Video {index}" + (f" - {chapter_name}" if chapter_name else "")
+    title = f"{chapter_name}" if chapter_name else f"Video {index}"
     # Random từ 1 đến 3 phút (đổi sang giây)
     duration = random.uniform(1, 3) * 60
-    print(f"Đang mở: {title} ({url}) - Thời lượng: {duration:.1f}s")
+    print(f"🎬 Đang xem: {title} ({url}) - Thời lượng: {duration:.1f}s")
 
     try:
         page.goto(url, wait_until="load", timeout=60000)
         page.wait_for_selector("video", timeout=20000)
         time.sleep(random.uniform(2.5, 5.0))
-
         # Kiểm tra nếu hiện lỗi "Something went wrong"
         if page.locator("text=Something went wrong").is_visible():
             print(f"Video bị lỗi phát, thử tải lại trang: {title}")
@@ -105,27 +79,26 @@ def watch_video(page, index: int, url: str, chapter_name: str = ""):
 
         # Nghỉ ngẫu nhiên giữa các video
         pause_between = random.uniform(3.0, 8.0)
-        print(f"Hoàn thành: {title}. Nghỉ {pause_between:.1f}s trước video tiếp.")
+        print(f"✅ Hoàn thành: {title}. Nghỉ {pause_between:.1f}s trước video tiếp.")
         time.sleep(pause_between)
 
     except PlaywrightTimeoutError:
         print(f"Quá thời gian tải trang: {title}")
     except Exception as e:
         print(f"Lỗi khi xử lý {title}: {e}")
+    
+def play_videos(videos):
 
-def main():
-    videos = load_videos(is_short=IS_SHORT, per_page=PER_PAGE)
     if not videos:
         print("Danh sách video trống hoặc lỗi khi gọi API.")
         return
-
-    # Xáo trộn ngẫu nhiên thứ tự danh sách video trước khi xem
+    
     random.shuffle(videos)
-
-    print(f"Đã lấy và xáo trộn {len(videos)} video từ API (short={IS_SHORT}, per_page={PER_PAGE}):")
+    print(f"Danh sách xáo trộn {len(videos)} video từ API:")
     for idx, item in enumerate(videos, start=1):
         print(f"  {idx}. {item.get('chapter_name', 'Không tên')} - {item['url']}")
-
+    
+    print("Bắt đầu xem video\n")
     USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
     with Stealth().use_sync(sync_playwright()) as p:
@@ -164,7 +137,3 @@ def main():
 
         context.close()
         print("Đã hoàn tất toàn bộ danh sách.")
-
-
-if __name__ == "__main__":
-    main()

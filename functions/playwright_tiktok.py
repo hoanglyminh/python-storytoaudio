@@ -9,7 +9,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 # Tái sử dụng trực tiếp hàm mở Chrome thật và thư mục fb_session
-from functions.facebook_playwright import _launch_browser
+from functions.playwright_facebook import _launch_browser
 
 TIKTOK_UPLOAD_URL = "https://www.tiktok.com/tiktokstudio/upload?from=upload"
 

@@ -234,7 +234,7 @@ def create_video_with_ass(
     crop_fill: bool = False,
     overlay_path: str | None = None,
     overlay_duration: float = 10.0,
-    overlay_interval: float = 10.0,  # Thời gian ẩn giữa 2 lần hiện (giây)
+    overlay_interval: float = 5.0,
 ) -> str | None:
 
     if not output_mp4_path.lower().endswith(".mp4"):
@@ -294,7 +294,7 @@ def create_video_with_ass(
     cycle_duration = overlay_duration + overlay_interval
     if use_overlay:
         overlay_idx = n + 1
-        cmd.extend(["-loop", "1", "-t", str(cycle_duration), "-i", overlay_path])
+        cmd.extend(["-loop", "1", "-framerate", str(fps), "-i", overlay_path])
 
     filter_parts = []
     for i in range(n):
@@ -327,21 +327,24 @@ def create_video_with_ass(
 
     # Chèn lớp chữ overlay lặp vô hạn đến hết video
     if use_overlay and overlay_idx is not None:
-        fade_in_start = 0.0
-        fade_dur = 0.8
-        fade_out_start = max(fade_dur, overlay_duration - fade_dur)
-        cycle_frames = int(cycle_duration * fps)
+        fade_dur = min(0.8, overlay_duration / 2.0)
+        fade_out_start = overlay_duration - fade_dur
+        c = f"{cycle_duration:.3f}"
+        d = f"{fade_dur:.3f}"
+        out_st = f"{fade_out_start:.3f}"
+        ov_dur = f"{overlay_duration:.3f}"
 
-        # Tạo 1 chu kỳ: fade in -> giữ -> fade out -> ẩn hết phần còn lại (alpha=0)
-        # sau đó loop=-1 để lặp lại chu kỳ đó đến hết video
-        filter_parts.append(
-            f"[{overlay_idx}:v]scale={width}:{height},fps={fps},format=rgba,"
-            f"fade=t=in:st={fade_in_start}:d={fade_dur}:alpha=1,"
-            f"fade=t=out:st={fade_out_start}:d={fade_dur}:alpha=1,"
-            f"loop=loop=-1:size={cycle_frames}:start=0,"
-            f"setpts=N/({fps}*TB)[ov]"
+        # Công thức alpha theo chu kỳ: fade in -> giữ -> fade out -> ẩn (0)
+        alpha_expr = (
+            f"alpha(X,Y)*if(lt(mod(T,{c}),{d}),mod(T,{c})/{d},"
+            f"if(lt(mod(T,{c}),{out_st}),1,"
+            f"if(lt(mod(T,{c}),{ov_dur}),({ov_dur}-mod(T,{c}))/{d},0)))"
         )
-        # shortest=1 để luồng video kết thúc theo video nền (không bị loop vô hạn)
+
+        filter_parts.append(
+            f"[{overlay_idx}:v]scale={width}:{height},format=rgba,"
+            f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='{alpha_expr}'[ov]"
+        )
         filter_parts.append(
             f"{video_filtered}[ov]overlay=0:0:shortest=1[v_ov]"
         )

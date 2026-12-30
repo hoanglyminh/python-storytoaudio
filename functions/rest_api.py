@@ -254,4 +254,28 @@ def post_story_to_wp(title:str, content:str, categories=[40], status:str = 'publ
     else:
         print(f'\n❌ Lỗi đăng bài: {response.text}')
         return False
-    
+
+def wp_get_youtube_links(is_short: bool = False, per_page: int = 5) -> list[dict]:
+    """
+    Lấy danh sách url youtube từ WordPress REST API.
+    Args:
+        is_short: True (lấy link short) | False (lấy link full)
+    Returns: []
+    """
+
+    api_url = f"{WP_API_URL}/lmh-story/v1/youtube-links"
+    params = {"per_page": per_page}
+
+    if is_short:
+        params["short"] = 1
+    try:
+        resp = requests.get(api_url, params=params, timeout=15)
+        resp.raise_for_status()
+        payload = resp.json()
+        if payload.get("success") and isinstance(payload.get("data"), list):
+            # Lọc chỉ giữ lại các bản ghi có url hợp lệ
+            return [item for item in payload["data"] if item.get("url")]
+        return []
+    except Exception as e:
+        print(f"Lỗi khi gọi API lấy danh sách video: {e}")
+        return []

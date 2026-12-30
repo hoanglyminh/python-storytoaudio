@@ -8,7 +8,6 @@ import time
 from functions.ai_ollama import classify_sentence_with_ollama
 from functions.audio import convert_to_audio, load_model_zerotts
 from functions.database import get_random_images_from_db
-from functions.facebook_playwright import post_to_fanpage_by_playwright
 from functions.rest_api import (
     notify_and_exit,
     send_telegram_message,
@@ -17,7 +16,6 @@ from functions.rest_api import (
     wp_get_chapter_data,
     wp_get_list_story,
 )
-from functions.tiktok_playwright import post_to_tiktok_by_playwright
 from functions.utils import extract_playlist_id, remove_temp_file, split_content, save_scenes_to_json
 from functions.video import create_video_with_ass, get_audio_duration
 from functions.youtube import upload_video_to_youtube

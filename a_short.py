@@ -12,6 +12,7 @@ from functions.ai_ollama import summarize_chapter_for_shorts
 from functions.audio import convert_to_audio, load_model_zerotts
 from functions.database import get_random_images_from_db
 from functions.image_cover import create_transparent_overlay
+
 from functions.rest_api import (
     notify_and_exit,
     send_telegram_message,
@@ -20,12 +21,12 @@ from functions.rest_api import (
     wp_get_chapter_data,
     wp_get_list_story,
 )
-from functions.tiktok_playwright import post_to_tiktok_by_playwright
 from functions.utils import remove_temp_file
 from functions.video import create_video_with_ass, get_audio_duration
 from functions.youtube import upload_video_to_youtube
+from functions.playwright_facebook import post_to_fanpage_by_playwright
 
-from constants import DURATION_IMAGE, FB_PAGE_ASSET_ID
+from constants import DURATION_IMAGE, FB_PAGE_ID_XEMTRUYENMOI
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Tự động tạo & đăng video đọc truyện Shorts")
@@ -106,8 +107,7 @@ if __name__ == "__main__":
     num_images = 0
     youtube_url: str | None = None
     is_updated_wp = False
-    tiktok_ok = False
-
+    
     # 1. Nếu file VIDEO đã tồn tại -> bỏ qua tạo audio & video, đi thẳng tới upload
     if os.path.exists(video_path) and os.path.getsize(video_path) > 0:
         print(f"⏩ Video Shorts đã tồn tại: {video_path}. Chuyển thẳng sang bước upload YouTube...")
@@ -202,7 +202,7 @@ if __name__ == "__main__":
                 f"⛔ <b>[Lỗi - Shorts]</b> Lỗi ở bước ghép Video MP4 cho: <b>{story_name} - {chapter_name}</b>"
             )
 
-    # 4. Upload video Shorts lên YouTube & TikTok
+    # 4. Upload video Shorts lên YouTube & Facebook Fanpage
     if short_video and os.path.exists(short_video) and os.path.getsize(short_video) > 0:
         short_title = f"Review Truyện {story_name} - {chapter_name} #Shorts #reviewtruyen"
         if len(short_title) > 100:
@@ -220,6 +220,7 @@ if __name__ == "__main__":
                 f"#Shorts #reviewtruyen #tomtattruyen #audiobook"
             )
 
+        # --- 4.1 Upload lên YouTube ---
         youtube_url = upload_video_to_youtube(
             video_file=short_video,
             title=short_title,
@@ -239,30 +240,32 @@ if __name__ == "__main__":
                 yb_short_url=youtube_url,
             )
 
-        time.sleep(5)
-
-        if playlist_youtube_url:
-            tiktok_caption = (
-                f"Review Truyện {story_name} - {chapter_name}\n"
-                f"Nghe trọn bộ tại YouTube: {playlist_youtube_url}\n"
-                f"#reviewtruyen #tomtattruyen #truyenaudio #audiobook"
-            )
-        else:
-            tiktok_caption = (
-                f"Review Truyện {story_name} - {chapter_name} "
-                f"#reviewtruyen #tomtattruyen #truyenaudio #audiobook"
-            )
-
-        tiktok_ok = post_to_tiktok_by_playwright(
-            video_path=short_video,
-            caption=tiktok_caption,
-            headless=True,
+        # --- 4.2 Upload video lên Facebook Fanpage ---
+        fb_caption = (
+            f"👉 Review Truyện {story_name} - {chapter_name}\n\n"
+            + (f"🎧 Nghe trọn bộ tại: {playlist_youtube_url}\n\n" if playlist_youtube_url else "")
+            + f"#reviewtruyen #tomtattruyen #audiobook #truyenonline #reels"
         )
+
+        print("📘 Đang tiến hành đăng video lên Facebook Fanpage...")
+        fb_post_ok = post_to_fanpage_by_playwright(
+            caption=fb_caption,
+            video_path=short_video,
+            headless=True,
+            asset_id=FB_PAGE_ID_XEMTRUYENMOI,
+        )
+
+        if not fb_post_ok:
+            send_telegram_message(
+                f"❌ <b>[Lỗi - Shorts]</b> Đăng video lên Facebook Fanpage thất bại cho: <b>{story_name} - {chapter_name}</b>"
+            )
+
+        time.sleep(5)
 
         elapsed = time.perf_counter() - start_time
         yt_status = "✅ Thành công" if youtube_url else "❌ Thất bại"
         wp_status = "✅ Đã cập nhật WP" if is_updated_wp else "⚠️ Lỗi/Bỏ qua"
-        tt_status = "✅ Thành công" if tiktok_ok else "⚠️ Thất bại"
+        fb_status = "✅ Thành công" if fb_post_ok else "❌ Thất bại"
 
         summary_msg = (
             f"🎬 <b>[Hoàn tất Shorts]</b>\n"
@@ -271,8 +274,8 @@ if __name__ == "__main__":
             f"🖼️ Số lượng ảnh: <b>{num_images}</b>\n"
             f"▶️ YT Shorts: {yt_status}"
             + (f"\n🔗 Link: {youtube_url}" if youtube_url else "")
+            + f"\n📘 FB Fanpage: {fb_status}"
             + f"\n🌐 WordPress: {wp_status}\n"
-            f"🎵 TikTok: {tt_status}\n"
             f"⏱️ Thời gian: <b>{elapsed:.1f}s</b>"
         )
 
@@ -281,7 +284,8 @@ if __name__ == "__main__":
         else:
             send_telegram_message(summary_msg)
 
-        if youtube_url and is_updated_wp and tiktok_ok:
+        # Chỉ xóa video tạm khi cả YouTube, WP và Facebook đều thành công
+        if youtube_url and is_updated_wp and fb_post_ok:
             if os.path.exists(short_video):
                 remove_temp_file(short_video)
         else:
@@ -289,9 +293,9 @@ if __name__ == "__main__":
                 "⚠️ Có bước chưa thành công "
                 f"(YouTube: {'OK' if youtube_url else 'LỖI'}, "
                 f"WP: {'OK' if is_updated_wp else 'LỖI'}, "
-                f"TikTok: {'OK' if tiktok_ok else 'LỖI'}). "
+                f"Facebook: {'OK' if fb_post_ok else 'LỖI'}) -> "
                 f"Giữ lại file MP4: {short_video}"
             )
 
-        print("🎉 Hoàn tất upload YouTube, cập nhật WP & TikTok!\n")
+        print("🎉 Hoàn tất upload YouTube, Facebook Fanpage và cập nhật WP!\n")
         print(f"⏱️ Tổng thời gian thực hiện: {elapsed:.2f} giây (tương đương {elapsed/60:.2f} phút)")

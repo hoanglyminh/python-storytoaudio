@@ -8,6 +8,10 @@ from functions.database import get_random_topic
 
 from constants import OLLAMA_SETUP, OLLAMA_MODEL
 
+NON_VIET_PATTERN = re.compile(
+    r'[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff\uac00-\ud7af]'
+)
+
 def classify_sentence_with_ollama(
         target_sentences: list[str] | str,
         prev_sentences: list[str] | None = None,
@@ -233,15 +237,11 @@ def generate_story_type(category: str= "horror")-> str | None:
         Sáng tác truyện ngắn theo thể loại {category}
     """
 
-    NON_VIET_PATTERN = re.compile(
-        r'[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff\uac00-\ud7af]'
-    )
-
     topic = get_random_topic(category=category)
 
     system_prompt = """Bạn là một nhà văn chuyên viết truyện ngắn kinh dị, ma quái xuất sắc của Việt Nam.
         Quy tắc bắt buộc:
-        1. Chỉ sử dụng 100% tiếng Việt tự nhiên, tuyệt đối không xuất hiện ký tự tiếng Trung, tiếng Anh hay ngôn ngữ khác trong toàn bộ văn bản.
+        1. Chỉ sử dụng 100% TIẾNG VIỆT tự nhiên, tuyệt đối không xuất hiện ký tự tiếng Trung, tiếng Anh hay ngôn ngữ khác trong toàn bộ văn bản.
         2. Giữ logic nhân vật, bối cảnh và mối quan hệ gia đình nhất quán từ đầu đến cuối truyện.
         3. Xây dựng bối cảnh Việt Nam chân thực, gần gũi nhưng u ám.
         4. Đặt tiêu đề truyện ấn tượng ở dòng đầu tiên (viết hoa toàn bộ).
@@ -307,6 +307,7 @@ def generate_story_type(category: str= "horror")-> str | None:
                 close_fn()
             except Exception:
                 pass
+    
 
     full_content = ''.join(chunks)
     print(
@@ -375,8 +376,8 @@ def summarize_chapter_for_shorts(
     content: str,
     story_name: str = "",
     chapter_name: str = "",
-    min_word: int = 250,
-    max_word: int = 350
+    min_word: int = 200,
+    max_word: int = 300
 ) -> str:
     """
     Tóm tắt nội dung chapter bằng Ollama khoảng {min_world} đến {max_world} từ
@@ -387,11 +388,11 @@ def summarize_chapter_for_shorts(
         f" truyện cho YouTube Shorts. Nhiệm vụ của bạn là tóm tắt lại nội dung"
         f" chương truyện được cung cấp thành một đoạn văn kể chuyện liền mạch,"
         f" cuốn hút.\n\nYÊU CẦU BẮT BUỘC:\n1. Độ dài: CHÍNH XÁC trong khoảng {min_word}"
-        f" đến {max_word} từ tiếng Việt.\n2. Mở đầu bằng 1 câu hook gây tò mò hoặc kịch"
+        f" đến {max_word} từ TIẾNG VIỆT.\n2. Mở đầu bằng 1 câu hook gây tò mò hoặc kịch"
         f" tính ngay lập tức.\n3. Giữ lại các tình tiết chính, cao trào và kết"
         f" thúc mở để người nghe muốn xem tiếp.\n4. Văn phong tự nhiên như người"
         f" kể chuyện, dễ nghe khi chuyển sang giọng đọc (TTS).\n5. CHỈ trả về nội"
-        f" dung tóm tắt bằng tiếng Việt thuần túy. Không viết lời mở đầu kiểu 'Dưới"
+        f" dung tóm tắt bằng TIẾNG VIỆT thuần túy. Không viết lời mở đầu kiểu 'Dưới"
         f" đây là bản tóm tắt...', không dùng ký tự Markdown (như *, #, -), không"
         f" chèn tiếng Anh hay chữ Hán/Trung."
     )
@@ -407,37 +408,56 @@ def summarize_chapter_for_shorts(
         f"{content}"
     )
 
-    payload = {
-        "model": OLLAMA_MODEL,
-        "messages": [
+    stream = ollama.chat(
+        model=OLLAMA_MODEL,
+        messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
-        "stream": True,
-        "options": {
+        options={
             "temperature": 0.25,
             "top_p": 0.9,
             "repeat_penalty": 1.15,
             "num_ctx": 16384,
             "num_predict": int(max_word * 2.0),
         },
-    }
+        stream=True
+    )
+
+    chunks = []
+    count_token = 0
+    eval_count = 0
 
     try:
-        stream = ollama.chat(**payload)
-        full_content = ''
-        count_token = 0
-        eval_count = 0
         for chunk in stream:
-            token = chunk['message']['content']
+            msg = chunk.get('message') or {}
+            token = msg.get('content') or ''
+
+            if NON_VIET_PATTERN.search(token):
+                print(f"\n[STOP] Phát hiện ký tự ngoài tiếng Việt: {token}")
+                return None
+
             print(token, end='', flush=True)
-            full_content += token  # Cộng dồn lại để return
+            chunks.append(token)
             count_token += 1
+
             if chunk.get('done'):
                 eval_count = chunk.get('eval_count', count_token)
                 print()
-        print(f"\nSố chunk nhận được: {count_token} | Số token output (Ollama): {eval_count}")
-        return full_content
-    except Exception as e:
-        print(f"❌ Lỗi Ollama khi phân tích cảnh: {e}")
-        return []
+    finally:
+        close_fn = getattr(stream, 'close', None)
+        if callable(close_fn):
+            try:
+                close_fn()
+            except Exception:
+                pass
+    
+
+    full_content = ''.join(chunks)
+    print(
+        f"\nSố chunk nhận được: {count_token} | "
+        f"Số token output (Ollama): {eval_count} | "
+        f"Stopped: False"
+    )
+    return full_content
+

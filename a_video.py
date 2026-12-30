@@ -9,7 +9,7 @@ import time
 # Import các hàm từ module đã tách
 from functions.audio import convert_to_audio, load_model_zerotts
 from functions.database import get_random_images_from_db
-from functions.facebook_playwright import post_to_fanpage_by_playwright
+
 from functions.image_cover import create_transparent_overlay
 from functions.rest_api import (
     notify_and_exit,
@@ -22,8 +22,9 @@ from functions.rest_api import (
 from functions.utils import extract_playlist_id, remove_temp_file
 from functions.video import create_video_with_ass, get_audio_duration
 from functions.youtube import upload_video_to_youtube
+from functions.playwright_facebook import post_to_fanpage_by_playwright
 
-from constants import DURATION_IMAGE, FB_PAGE_ASSET_ID
+from constants import DURATION_IMAGE, FB_PAGE_ID_TRUYENONLINE
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Tự động tạo & đăng video đọc truyện Full")
@@ -253,7 +254,7 @@ if __name__ == "__main__":
                     caption=fb_video_caption,
                     video_path=facebook_video,
                     headless=True,
-                    asset_id=FB_PAGE_ASSET_ID,
+                    asset_id=FB_PAGE_ID_TRUYENONLINE,
                 )
             time.sleep(5)
 
@@ -267,7 +268,7 @@ if __name__ == "__main__":
                 caption=fb_link_caption,
                 video_path=None,
                 headless=True,
-                asset_id=FB_PAGE_ASSET_ID,
+                asset_id=FB_PAGE_ID_TRUYENONLINE,
             )
 
             # 4. Tổng hợp trạng thái các kênh để báo cáo 1 lần duy nhất
