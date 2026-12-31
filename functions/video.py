@@ -11,6 +11,63 @@ from pydub import AudioSegment
 
 from constants import DURATION_IMAGE, DEFAULT_HEIGHT, DEFAULT_WIDTH
 
+def get_best_h264_encoder(ffmpeg_exe: str) -> list[str]:
+    """
+    Tự động chọn encoder H.264 tối ưu theo phần cứng:
+    - macOS (M4 Pro): h264_videotoolbox
+    - Linux (Zorin + GTX 1660): h264_nvenc
+    - Fallback: libx264 (CPU)
+    """
+    def _supports_encoder(enc_name: str) -> bool:
+        try:
+            # Kiểm tra danh sách encoder ffmpeg hỗ trợ
+            res = subprocess.run(
+                [ffmpeg_exe, "-hide_banner", "-encoders"],
+                capture_output=True, text=True, timeout=5
+            )
+            if enc_name not in res.stdout:
+                return False
+            # Test nhanh 1 frame để chắc chắn driver/GPU thực sự chạy được (quan trọng trên Linux)
+            test_cmd = [
+                ffmpeg_exe, "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.1",
+                "-c:v", enc_name, "-f", "null", "-"
+            ]
+            test_res = subprocess.run(test_cmd, capture_output=True, timeout=5)
+            return test_res.returncode == 0
+        except Exception:
+            return False
+
+    # 1. Trên macOS (M4 Pro)
+    if sys.platform == "darwin" and _supports_encoder("h264_videotoolbox"):
+        print("Đang dùng encoder h264_videotoolbox")
+        return [
+            "-c:v", "h264_videotoolbox",
+            "-q:v", "55",        # Chất lượng 1-100 (50-60 tương đương crf 26-28, rất gọn)
+            "-pix_fmt", "yuv420p",
+        ]
+
+    # 2. Trên Linux (Zorin OS + GTX 1660)
+    if sys.platform.startswith("linux") and _supports_encoder("h264_nvenc"):
+        print("Đang dùng encoder h264_nvenc")
+        return [
+            "-c:v", "h264_nvenc",
+            "-preset", "p2",     # p1 (nhanh nhất) đến p7 (đẹp nhất). p2/p3 rất hợp ảnh tĩnh
+            "-rc", "vbr",
+            "-cq", "28",         # Tương đương -crf 28 bên libx264
+            "-pix_fmt", "yuv420p",
+        ]
+
+    # 3. Fallback về CPU nếu không có GPU / lỗi driver
+    print("Đang dùng encoder libx264")
+    return [
+        "-c:v", "libx264",
+        "-preset", "veryfast",
+        "-tune", "stillimage",
+        "-crf", "26",
+        "-pix_fmt", "yuv420p",
+    ]
+
 def _is_executable_file(path: str | None) -> bool:
     return bool(path) and os.path.isfile(path) and os.access(path, os.X_OK)
 
@@ -52,15 +109,20 @@ def resolve_ffmpeg_exe(require_subtitles: bool = True) -> tuple[str, bool]:
     # Ứng viên ưu tiên trên macOS (Homebrew ffmpeg-full) & Linux (static build)
     if sys.platform == "darwin":
         static_candidates = [
-            "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg",
-            "/usr/local/opt/ffmpeg-full/bin/ffmpeg",
+            "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg",  # Giữ lại nếu máy bạn/team thực sự có tap này
+            "/opt/homebrew/bin/ffmpeg",                  # Homebrew chuẩn (Apple Silicon)
+            "/usr/local/bin/ffmpeg",                     # Homebrew chuẩn (Intel Mac)
             os.path.expanduser("~/.local/ffmpeg-ass/ffmpeg"),
         ]
-    else:
+    elif sys.platform.startswith("linux"):
         static_candidates = [
             os.path.expanduser("~/.local/ffmpeg-ass/ffmpeg"),
             "/opt/ffmpeg-ass/ffmpeg",
+            "/usr/local/bin/ffmpeg",
+            "/usr/bin/ffmpeg",
         ]
+    else:
+        static_candidates = []
 
     for path in static_candidates:
         if _is_executable_file(path):
@@ -233,10 +295,14 @@ def create_video_with_ass(
     enable_subtitles: bool = True,
     crop_fill: bool = False,
     overlay_path: str | None = None,
-    overlay_duration: float = 10.0,
-    overlay_interval: float = 5.0,
+    overlay_duration: float = 15.0,
+    overlay_interval: float = 8.0,
 ) -> str | None:
-
+    """
+    Ghép danh sách Hình ảnh thành Video có phụ đề chạy theo giọng nói sử dụng FFMPEG
+    """
+    
+    # Thêm đuôi file.mp4 nếu kiểm tra tên file Video không tồn tại đuôi file.mp4
     if not output_mp4_path.lower().endswith(".mp4"):
         output_mp4_path += ".mp4"
 
@@ -262,7 +328,7 @@ def create_video_with_ass(
     print(
         f"\n🎬 Đang render Video MP4 ({width}x{height}, {mode_label}, "
         f"sub={'BẬT' if burn_subtitles else 'TẮT'}, "
-        f"overlay={'BẬT (lặp)' if use_overlay else 'TẮT'}) với {len(valid_images)} ảnh: {output_mp4_path}..."
+        f"overlay={'BẬT' if use_overlay else 'TẮT'}) với {len(valid_images)} ảnh: {output_mp4_path}..."
     )
     print(
         f"🔧 Dùng FFmpeg: {ffmpeg_exe} "
@@ -358,14 +424,15 @@ def create_video_with_ass(
     else:
         filter_parts.append(f"{video_filtered}format=yuv420p[vfinal]")
 
+
+    video_encoder_args = get_best_h264_encoder(ffmpeg_exe)
+
     cmd.extend([
         "-filter_complex", ";".join(filter_parts),
         "-map", "[vfinal]",
         "-map", f"{n}:a",
-        "-c:v", "libx264",
-        "-preset", "medium",
-        "-tune", "stillimage",
-        "-crf", "26",
+        *video_encoder_args,     # <-- Tự động chèn tham số GPU hoặc CPU
+        "-r", "15",              # Ảnh tĩnh + sub thì 10-15 fps là quá mượt, giảm tải CPU lọc filter
         "-c:a", "aac",
         "-b:a", "96k",
         "-movflags", "+faststart",

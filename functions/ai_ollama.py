@@ -399,7 +399,7 @@ def summarize_chapter_for_shorts(
 
     context_header = ""
     if story_name or chapter_name:
-        context_header = f"Truyện: {story_name} | Chương: {chapter_name}\n\n"
+        context_header = f"Truyện: {story_name} | Chương: {chapter_name}\n"
         print(f"Bắt đầu dùng Ollama phân tích {context_header}")
 
     user_prompt = (
@@ -461,3 +461,113 @@ def summarize_chapter_for_shorts(
     )
     return full_content
 
+def goi_y_nguyen_lieu(chu_de="bữa tối gia đình Việt"):
+    schema = {
+        "type": "object",
+        "properties": {
+            "nguyen_lieu": {
+                "type": "array",
+                "items": {"type": "string"}
+            }
+        },
+        "required": ["nguyen_lieu"]
+    }
+
+    response = ollama.chat(
+        model='qwen2.5:14b',
+        messages=[
+            {'role': 'system', 'content': 'Bạn là đầu bếp Việt Nam. Chỉ liệt kê nguyên liệu thô, ngắn gọn.'},
+            {'role': 'user', 'content': f'Gợi ý 4 đến 6 nguyên liệu chính để nấu một {chu_de}.'}
+        ],
+        format=schema,
+        options={'temperature': 0.9}  # Tăng temperature để mỗi lần gọi ra nguyên liệu đa dạng hơn
+    )
+
+    data = json.loads(response['message']['content'])
+    return ", ".join(data['nguyen_lieu'])
+
+def tao_cong_thuc(nguyen_lieu, thoi_gian="30 phút"):
+    prompt = f"""
+    Hãy đóng vai một đầu bếp chuyên nghiệp. 
+
+    Từ các nguyên liệu sau: {nguyen_lieu}
+    Hãy gợi ý 1 món ăn ngon có thể nấu trong khoảng {thoi_gian}.
+    
+    Trình bày rõ ràng gồm:
+    1. Tên món ăn
+    2. Thời gian nấu
+    3. Nguyên liệu cần chuẩn bị (kèm định lượng)
+    4. Các bước thực hiện chi tiết
+    5. Mẹo nhỏ để món ăn ngon hơn
+    6. sdxl_prompt: Viết 1 đoạn mô tả món ăn bằng tiếng Anh (khoảng 25-40 từ) dùng để tạo ảnh bằng Stable Diffusion XL, phong cách chụp ảnh ẩm thực chuyên nghiệp (food photography, natural lighting, appetizing, plated nicely on ceramic dish, top-down or 45-degree angle, shallow depth of field, high detail).
+    """
+
+    schema = {
+        "type": "object",
+        "properties": {
+            "ten_mon": {"type": "string"},
+            "thoi_gian_nau": {"type": "string"},
+            "nguyen_lieu": {
+                "type": "array",
+                "items": {"type": "string"}
+            },
+            "cac_buoc": {
+                "type": "array",
+                "items": {"type": "string"}
+            },
+            "trinh_bay": {
+                "type": "array",
+                "items": {"type": "string"}
+            },
+            "sdxl_prompt": {"type": "string"}
+        },
+        "required": ["ten_mon", "thoi_gian_nau", "nguyen_lieu", "cac_buoc", "sdxl_prompt"]
+    }
+
+    stream = ollama.chat(
+        model='qwen2.5:14b',
+        messages=[
+            {'role': 'system', 'content': 'Bạn là một đầu bếp Việt Nam thân thiện, sáng tạo.'},
+            {'role': 'user', 'content': prompt}
+        ],
+        format=schema,
+        stream=True,
+        keep_alive=0
+    )
+    
+    chunks = []
+    count_token = 0
+    eval_count = 0
+
+    try:
+        for chunk in stream:
+            msg = chunk.get('message') or {}
+            token = msg.get('content') or ''
+
+            if NON_VIET_PATTERN.search(token):
+                print(f"\n[STOP] Phát hiện ký tự ngoài tiếng Việt: {token}")
+                return None
+
+            print(token, end='', flush=True)
+            chunks.append(token)
+            count_token += 1
+
+            if chunk.get('done'):
+                eval_count = chunk.get('eval_count', count_token)
+                print()
+    finally:
+        close_fn = getattr(stream, 'close', None)
+        if callable(close_fn):
+            try:
+                close_fn()
+            except Exception:
+                pass
+    
+
+    full_content = ''.join(chunks)
+    print(
+        f"\nSố chunk nhận được: {count_token} | "
+        f"Số token output (Ollama): {eval_count} | "
+        f"Stopped: False"
+    )
+    return full_content

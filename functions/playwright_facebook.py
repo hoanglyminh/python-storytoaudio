@@ -9,10 +9,20 @@ from playwright.sync_api import sync_playwright
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SESSION_DIR = os.path.join(BASE_DIR, "fb_session")
 
-def _launch_browser(p, headless: bool):
-    """Ưu tiên dùng Google Chrome thật trên máy để Facebook không xóa session."""
+def _get_session_dir(asset_id: str | None = None) -> str:
+    """Trả về đường dẫn thư mục session riêng cho từng asset_id."""
+    folder = str(asset_id).strip() if asset_id else "default"
+    session_dir = os.path.join(SESSION_DIR, folder)
+    os.makedirs(session_dir, exist_ok=True)
+    return session_dir
+
+def _launch_browser(p, headless: bool, asset_id: str | None = None):
+    """
+    Ưu tiên dùng Google Chrome thật trên máy để Facebook không xóa session.
+    """
+    session_dir = _get_session_dir(asset_id)
     launch_kwargs = dict(
-        user_data_dir=SESSION_DIR,
+        user_data_dir=session_dir,
         headless=headless,
         viewport={"width": 1380, "height": 850},
         args=[
@@ -24,7 +34,6 @@ def _launch_browser(p, headless: bool):
     try:
         return p.chromium.launch_persistent_context(channel="chrome", **launch_kwargs)
     except Exception:
-        # Fallback về Chromium của Playwright nếu máy không cài Google Chrome
         return p.chromium.launch_persistent_context(**launch_kwargs)
 
 def _normalize_text(text: str) -> str:
@@ -126,16 +135,21 @@ def _fill_and_verify_caption(
     return False
 
 def save_login_session(asset_id: str | None = None):
-    """Chạy 1 lần để đăng nhập Facebook và lưu cookie cố định."""
+    """
+    Chạy 1 lần để đăng nhập Facebook và lưu cookie cố định.
+    Muốn lưu riêng Fanpgae riêng thì thêm Page ID vào
+    Args:
+        asset_id: Page ID
+    """
+
     composer_url = (
         f"https://business.facebook.com/latest/composer?asset_id={asset_id}"
         if asset_id
         else "https://business.facebook.com/latest/composer"
     )
-    print(f"📁 Thư mục lưu session: {SESSION_DIR}")
-
+    
     with sync_playwright() as p:
-        browser = _launch_browser(p, headless=False)
+        browser = _launch_browser(p, headless=False, asset_id=asset_id)
         page = browser.new_page()
 
         # Bước 1: Đăng nhập trên Facebook chính
@@ -156,7 +170,7 @@ def save_login_session(asset_id: str | None = None):
         input("👉 Nhấn ENTER khi đã thấy khung 'Tạo bài viết' để hoàn tất lưu session...")
 
         browser.close()
-        print(f"✅ Đã lưu phiên đăng nhập thành công tại: {SESSION_DIR}")
+        print(f"✅ Đã lưu phiên đăng nhập thành công!")
 
 def post_to_fanpage_by_playwright(
     caption: str,
@@ -164,6 +178,7 @@ def post_to_fanpage_by_playwright(
     headless: bool = True,
     asset_id: str | None = None,
 ) -> bool:
+    
     if video_path and not os.path.exists(video_path):
         print(f"❌ [Playwright FB] Không tìm thấy file video: {video_path}")
         return False
@@ -179,11 +194,12 @@ def post_to_fanpage_by_playwright(
     )
 
     with sync_playwright() as p:
-        browser = _launch_browser(p, headless=headless)
+
+        browser = _launch_browser(p, headless=headless, asset_id=asset_id)
         page = browser.new_page()
 
         try:
-            print(f"🌐 [Playwright FB] Đang mở Meta Business Suite (Session: {SESSION_DIR})...")
+            print(f"🌐 [Playwright FB] Đang mở Meta Business Suite...")
             page.goto(url, timeout=60000, wait_until="domcontentloaded")
             time.sleep(5)
 
@@ -294,4 +310,5 @@ def post_to_fanpage_by_playwright(
             browser.close()
 
 if __name__ == "__main__":
-    save_login_session()
+    # Theo Fanpage ID vào save_login_session("fanpage_id") để lưu session
+    save_login_session("209090872447624")

@@ -1,6 +1,8 @@
+import gc
 import os
 import torch
 import json
+import time
 
 from diffusers import StableDiffusionXLPipeline
 from constants import LOCAL_MODEL_IMAGE_PATH, DEFAULT_HEIGHT, DEFAULT_WIDTH, IMAGES_DIR, OUTPUT_DIR, FONT_DIR
@@ -28,7 +30,25 @@ def load_sdxl_pipeline():
         torch_dtype=torch.float16,
         use_safetensors=True,
         local_files_only=True,  # Chỉ nạp từ ổ đĩa, không kết nối internet
-    ).to("mps")
+    )
+
+    # 1. Cắt nhỏ phép tính attention
+    pipe.enable_attention_slicing(slice_size="auto")
+
+    # 2. Bật VAE tiling & slicing qua pipe.vae (tương thích mọi phiên bản diffusers)
+    if hasattr(pipe, "enable_vae_tiling"):
+        pipe.enable_vae_tiling()
+    elif hasattr(pipe, "vae") and hasattr(pipe.vae, "enable_tiling"):
+        pipe.vae.enable_tiling()
+
+    if hasattr(pipe, "enable_vae_slicing"):
+        pipe.enable_vae_slicing()
+    elif hasattr(pipe, "vae") and hasattr(pipe.vae, "enable_slicing"):
+        pipe.vae.enable_slicing()
+
+    # 3. Đưa lên GPU Apple Silicon
+    pipe = pipe.to("mps")
+
     return pipe
 
 def generate_chapter_image(content: str, story_id: int, chapter_id: int) -> str | None:
@@ -143,4 +163,57 @@ def generate_images_from_json(json_path: str = "cooking_steps.json", output_dir:
         print(f"💾 Đã lưu ảnh tại: {file_path}")
 
     print("\n🎉 Hoàn tất quá trình vẽ toàn bộ các bước nấu ăn!")
-    
+
+def generate_dish_image(
+    sdxl_prompt: str,
+    width: int = 896,
+    height: int = 896,
+    num_inference_steps: int = 28,
+    guidance_scale: float = 7.5,
+    pipe=None,
+    output_path: str | None = None,
+) -> str:
+    """Sinh ảnh món ăn bằng SDXL tối ưu bộ nhớ cho Apple Silicon MPS."""
+    owns_pipe = False
+    if pipe is None:
+        pipe = load_sdxl_pipeline()
+        owns_pipe = True
+
+    # Đảm bảo kích thước luôn chia hết cho 8 (bắt buộc với SDXL)
+    width = (width // 8) * 8
+    height = (height // 8) * 8
+
+    if not output_path:
+        os.makedirs(OUTPUT_DIR, exist_ok=True)
+        output_path = os.path.join(OUTPUT_DIR, f"dish_{int(time.time())}.png")
+
+    negative_prompt = (
+        "blurry, low quality, distorted, deformed, watermark, text, logo, "
+        "oversaturated, burnt food, unappetizing, cartoon, illustration, 3d render"
+    )
+
+    print(f"🎨 [SDXL] Đang vẽ ảnh ({width}x{height}) với prompt:\n   {sdxl_prompt}")
+
+    try:
+        # Không lưu gradient, giảm đáng kể RAM khi chạy inference
+        with torch.inference_mode():
+            image = pipe(
+                prompt=sdxl_prompt,
+                negative_prompt=negative_prompt,
+                width=width,
+                height=height,
+                num_inference_steps=num_inference_steps,
+                guidance_scale=guidance_scale,
+            ).images[0]
+
+        image.save(output_path)
+        print(f"✅ [SDXL] Đã lưu ảnh tại: {output_path}")
+        return output_path
+
+    finally:
+        # Nếu hàm tự load pipe thì giải phóng hẳn để nhường RAM cho Playwright/Chromium
+        if owns_pipe:
+            del pipe
+        gc.collect()
+        if torch.backends.mps.is_available():
+            torch.mps.empty_cache()

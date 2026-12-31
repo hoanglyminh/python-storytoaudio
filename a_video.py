@@ -172,8 +172,8 @@ if __name__ == "__main__":
             enable_subtitles=True,
             crop_fill=False,
             overlay_path=overlay_landscape_path,
-            overlay_duration=5.0,
-            overlay_interval=12.0,
+            overlay_duration=15.0,
+            overlay_interval=8.0,
         )
 
         facebook_video = create_video_with_ass(
@@ -186,8 +186,8 @@ if __name__ == "__main__":
             enable_subtitles=False,
             crop_fill=True,
             overlay_path=overlay_portrait_path,
-            overlay_duration=5.0,
-            overlay_interval=12.0,
+            overlay_duration=15.0,
+            overlay_interval=8.0,
         )
 
         # Dọn file PNG overlay tạm
@@ -256,24 +256,9 @@ if __name__ == "__main__":
                     headless=True,
                     asset_id=FB_PAGE_ID_TRUYENONLINE,
                 )
-            time.sleep(5)
 
-            # 3. Đăng bài kèm link YouTube lên Facebook qua Playwright
-            fb_link_caption = (
-                f"👉 Nghe truyện {story_name} - {chapter_name}\n\n"
-                f"{youtube_url}\n\n"
-                f"{preview_text}..."
-            )
-            fb_post_ok = post_to_fanpage_by_playwright(
-                caption=fb_link_caption,
-                video_path=None,
-                headless=True,
-                asset_id=FB_PAGE_ID_TRUYENONLINE,
-            )
-
-            # 4. Tổng hợp trạng thái các kênh để báo cáo 1 lần duy nhất
+            # Tổng hợp trạng thái các kênh để báo cáo 1 lần duy nhất
             api_status = "✅ Đã cập nhật WP" if is_updated_wp else "⚠️ <b>Lỗi cập nhật WP API</b>"
-            fb_post_status = "✅ Thành công" if fb_post_ok else "⚠️ Thất bại"
             fb_video_status = "✅ Thành công" if fb_video_ok else "⚠️ Thất bại"
 
             summary_msg = (
@@ -283,7 +268,6 @@ if __name__ == "__main__":
                 f"🖼️ Số lượng ảnh: <b>{num_images}</b>\n"
                 f"🔗 Youtube: {youtube_url}\n"
                 f"🌐 WordPress: {api_status}\n"
-                f"📘 FB Link Post: {fb_post_status}\n"
                 f"🎬 FB Video: {fb_video_status}\n"
             )
 

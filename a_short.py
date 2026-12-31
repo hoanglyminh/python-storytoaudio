@@ -184,8 +184,8 @@ if __name__ == "__main__":
             enable_subtitles=False,
             crop_fill=True,
             overlay_path=overlay_portrait_path,
-            overlay_duration=4.5,
-            overlay_interval=10.0,
+            overlay_duration=10.5,
+            overlay_interval=8.0,
         )
 
         # Dọn file PNG overlay tạm
@@ -244,7 +244,7 @@ if __name__ == "__main__":
         fb_caption = (
             f"👉 Review Truyện {story_name} - {chapter_name}\n\n"
             + (f"🎧 Nghe trọn bộ tại: {playlist_youtube_url}\n\n" if playlist_youtube_url else "")
-            + f"#reviewtruyen #tomtattruyen #audiobook #truyenonline #reels"
+            + f"#reviewtruyen #tomtattruyen #audiobook #truyenonline #reels "
         )
 
         print("📘 Đang tiến hành đăng video lên Facebook Fanpage...")
